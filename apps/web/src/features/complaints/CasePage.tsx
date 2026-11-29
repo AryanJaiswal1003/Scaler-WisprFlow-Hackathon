@@ -752,13 +752,13 @@ function EscalationPanel({ caseId, canCreate, tasks, reasons, dimensions, decisi
   async function download() {
     if (!dossier) return
     try {
-      saveFile(new Blob([await apiText(`/api/v1/escalations/${dossier.id}/export`)], { type: "text/plain" }), `nagarsuno-${dossier.id}.txt`)
+      saveFile(new Blob([await apiText(`/api/v1/escalations/${dossier.id}/export`, { method: "POST" })], { type: "text/plain" }), `nagarsuno-${dossier.id}.txt`)
     } catch (caught) { setError(failure(caught, t("exportFailed"))) }
   }
   async function downloadJson() {
     if (!dossier) return
     try {
-      const record = await api<unknown>(`/api/v1/escalations/${dossier.id}/export.json`)
+      const record = await api<unknown>(`/api/v1/escalations/${dossier.id}/export.json`, { method: "POST" })
       saveFile(new Blob([JSON.stringify(record, null, 2)], { type: "application/json" }), `nagarsuno-${dossier.id}.json`)
     } catch (caught) { setError(failure(caught, t("exportFailed"))) }
   }
@@ -773,7 +773,7 @@ function EscalationPanel({ caseId, canCreate, tasks, reasons, dimensions, decisi
   async function downloadPdf() {
     if (!dossier) return
     try {
-      saveFile(await apiBlob(`/api/v1/escalations/${dossier.id}/export.pdf`), "nagarsuno-escalation.pdf")
+      saveFile(await apiBlob(`/api/v1/escalations/${dossier.id}/export.pdf`, { method: "POST" }), "nagarsuno-escalation.pdf")
     } catch (caught) { setError(failure(caught, t("exportFailed"))) }
   }
   return (

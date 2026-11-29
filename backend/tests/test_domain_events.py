@@ -97,7 +97,7 @@ def test_dispute_confirmation_and_escalation_reach_the_assigned_officer(client):
     created = client.post(f"/api/v1/cases/{case_id}/escalations", headers={**owner, "Idempotency-Key": "decision-dossier"})
     dossier = created.json()
     assert client.post(f"/api/v1/escalations/{dossier['id']}/approve", headers=owner, json={"version": dossier["version"], "content_hash": dossier["content_hash"]}).status_code == 200
-    assert client.get(f"/api/v1/escalations/{dossier['id']}/export", headers=owner).status_code == 200
+    assert client.post(f"/api/v1/escalations/{dossier['id']}/export", headers=owner).status_code == 200
     assert drain() >= 1 and drain() == 0
     officer_text = " ".join(item["message"] for item in client.get("/api/v1/notifications", headers=officer).json())
     owner_text = " ".join(item["message"] for item in client.get("/api/v1/notifications", headers=owner).json())

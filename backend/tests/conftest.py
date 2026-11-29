@@ -13,6 +13,10 @@ import functools
 import os
 import sys
 
+# The app fails closed when APP_ENV is unset (PL-1); the suite runs as development
+# unless a test changes it.
+os.environ.setdefault("APP_ENV", "development")
+
 
 def _normalize(path):
     if isinstance(path, str) and path.startswith("\\\\?\\"):

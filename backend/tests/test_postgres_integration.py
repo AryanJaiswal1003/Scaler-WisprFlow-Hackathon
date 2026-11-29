@@ -207,7 +207,7 @@ def test_postgres_concurrent_escalation_creation_and_export_edit():
         def export_or_edit(action):
             with TestClient(app) as concurrent_client:
                 barrier.wait(timeout=10)
-                if action == "export": return concurrent_client.get(f"/api/v1/escalations/{eid}/export", headers=citizen)
+                if action == "export": return concurrent_client.post(f"/api/v1/escalations/{eid}/export", headers=citizen)
                 return concurrent_client.patch(f"/api/v1/escalations/{eid}", headers=citizen, json={"content": "Synthetic updated dossier", "version": dossier["version"]})
         with ThreadPoolExecutor(max_workers=2) as executor:
             exported, edited = list(executor.map(export_or_edit, ["export", "edit"]))

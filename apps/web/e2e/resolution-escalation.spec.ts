@@ -120,6 +120,14 @@ test("citizen disputes an officer response and prepares evidence-backed escalati
   await expect(page.getByRole("button", { name: "Send this draft" })).toBeDisabled()
   await page.getByRole("button", { name: "Approve this version for download" }).click()
   await expect(page.getByRole("button", { name: "Download the approved record" })).toBeEnabled({ timeout: 30_000 })
+  // Preparing an export is recorded, so the browser must ask with POST (BE-11).
+  for (const [button, suffix, file] of [["Download the approved draft", "", /\.txt$/], ["Download the approved record", ".json", /\.json$/]] as const) {
+    const exportRequest = page.waitForRequest((request) => request.url().endsWith(`/export${suffix}`))
+    const download = page.waitForEvent("download")
+    await page.getByRole("button", { name: button }).click()
+    expect((await exportRequest).method()).toBe("POST")
+    expect((await download).suggestedFilename()).toMatch(file)
+  }
   await expect(page.getByRole("button", { name: "Send this draft" })).toBeEnabled()
   await page.getByRole("button", { name: "Send this draft" }).click()
   await expect(page.getByRole("alert").getByText(/No authorised destination is configured/i)).toBeVisible({ timeout: 30_000 })

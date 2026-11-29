@@ -50,6 +50,14 @@ class AuthSession(Base):
     expires_at: Mapped[int] = mapped_column(BigInteger)
     revoked: Mapped[bool] = mapped_column(Boolean, default=False)
 
+class RetiredRefreshToken(Base):
+    """Hashes of refresh tokens that were already rotated away. Presenting one
+    again means the token was copied, so the session it belonged to is revoked."""
+    __tablename__ = "retired_refresh_tokens"
+    refresh_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    session_id: Mapped[str] = mapped_column(ForeignKey("auth_sessions.id"), index=True)
+    retired_at: Mapped[int] = mapped_column(BigInteger, index=True)
+
 class LoginAttempt(Base):
     __tablename__ = "login_attempts"
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)

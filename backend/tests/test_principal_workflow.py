@@ -132,7 +132,7 @@ def test_voice_to_refused_escalation_principal_workflow(client, monkeypatch):
         json={"version": dossier["version"], "content_hash": dossier["content_hash"]},
     )
     assert approved_dossier.status_code == 200
-    exported = client.get(f"/api/v1/escalations/{dossier['id']}/export.json", headers=citizen)
+    exported = client.post(f"/api/v1/escalations/{dossier['id']}/export.json", headers=citizen)
     assert exported.status_code == 200
     export_body = exported.json()
     assert export_body["external_submission"] is False

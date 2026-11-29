@@ -24,3 +24,4 @@ Thumbs.db
 .turbo/
 .cache/
 apps/web/.vite/
+*.tsbuildinfo

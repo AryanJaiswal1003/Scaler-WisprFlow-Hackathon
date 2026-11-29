@@ -4560,8 +4560,8 @@
       }
     },
     "/api/v1/escalations/{escalation_id}/export": {
-      "get": {
-        "operationId": "export_escalation_api_v1_escalations__escalation_id__export_get",
+      "post": {
+        "operationId": "export_escalation_api_v1_escalations__escalation_id__export_post",
         "parameters": [
           {
             "in": "path",
@@ -4604,8 +4604,8 @@
       }
     },
     "/api/v1/escalations/{escalation_id}/export.json": {
-      "get": {
-        "operationId": "export_escalation_json_api_v1_escalations__escalation_id__export_json_get",
+      "post": {
+        "operationId": "export_escalation_json_api_v1_escalations__escalation_id__export_json_post",
         "parameters": [
           {
             "in": "path",
@@ -4646,8 +4646,8 @@
       }
     },
     "/api/v1/escalations/{escalation_id}/export.pdf": {
-      "get": {
-        "operationId": "export_escalation_pdf_api_v1_escalations__escalation_id__export_pdf_get",
+      "post": {
+        "operationId": "export_escalation_pdf_api_v1_escalations__escalation_id__export_pdf_post",
         "parameters": [
           {
             "in": "path",

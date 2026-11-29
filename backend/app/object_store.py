@@ -10,6 +10,7 @@ from botocore.config import Config
 from botocore.exceptions import BotoCoreError, ClientError
 
 from .vision import MAX_UPLOAD_BYTES
+from .settings import is_development
 
 
 class StorageUnavailable(RuntimeError):
@@ -45,7 +46,7 @@ class S3Settings:
         except ValueError as exc: raise StorageUnavailable("S3 storage is not fully configured") from exc
         if parsed.scheme not in {"http", "https"} or not parsed.hostname or parsed.username or parsed.password or parsed.query or parsed.fragment or not bucket or not access or not secret:
             raise StorageUnavailable("S3 storage is not fully configured")
-        if os.getenv("APP_ENV", "development").lower() != "development" and parsed.scheme != "https":
+        if not is_development() and parsed.scheme != "https":
             raise StorageUnavailable("S3 storage requires HTTPS outside development")
         return cls(endpoint, bucket, access, secret, os.getenv("NAGARSUNO_S3_REGION", "us-east-1"))
 

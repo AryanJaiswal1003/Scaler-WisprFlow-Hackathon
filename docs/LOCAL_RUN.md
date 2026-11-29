@@ -35,3 +35,7 @@ Without a server speech provider (Deepgram / Wispr Flow keys), the Speak button 
 browser's own speech recognition in en-IN, hi-IN or kn-IN. In Chrome-based browsers that
 sends audio to Google; the UI says so under the composer. Every assistant question also has a
 "Listen" button that reads it aloud with the device voice.
+
+## Environment safety
+
+`APP_ENV` must be set to exactly `development` for demo login, the inline outbox and other local conveniences. If it is missing or misspelled the API behaves as production: demo login returns 404 and `JWT_SECRET` must be a strong value.

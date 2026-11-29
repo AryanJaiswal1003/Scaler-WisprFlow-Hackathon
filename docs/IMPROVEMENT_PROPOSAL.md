@@ -61,16 +61,16 @@ Legend: **P0** must fix · **P1** should fix · **P2** nice to have. Status: ✅
 | BE-8 | P1 | IDs read before flush → `subject_id: null` on link events, `dossier_id: null` in escalation outbox | Reproduced live | ✅ (agent) |
 | BE-9 | P2 | Email not validated (`"   "` → 201); int overflow → 500; three error-body shapes; naive timestamps on SQLite | Reproduced live | ✅ (agent) |
 | BE-10 | P2 | Missing indexes: `citizen_cases.issue_id`, `outbox_events.published_at`, consent composite, `case_events(case_id,kind)`, `notifications.case_id` | Code | ✅ (agent) |
-| BE-11 | P1 | Export GETs write audit rows/notifications on every call (prefetch/retry spam) | Reproduced live | 🔜 make export preparation a POST |
-| BE-12 | P1 | Auth rate limit counted every attempt per IP, including valid session refreshes: 99 refreshes got 429 during the E2E run and logged citizens out (one carrier-NAT IP = one village) | Reproduced in E2E | ✅ valid refresh tokens never throttled; only failed logins/refreshes count. 🔜 per-account limit + trusted-proxy config |
+| BE-11 | P1 | Export GETs write audit rows/notifications on every call (prefetch/retry spam) | Reproduced live | ✅ export text/JSON/PDF are POST; GET returns 405 |
+| BE-12 | P1 | Auth rate limit counted every attempt per IP, including valid session refreshes: 99 refreshes got 429 during the E2E run and logged citizens out (one carrier-NAT IP = one village) | Reproduced in E2E | ✅ valid refresh tokens never throttled; only failed logins/refreshes count; 10 failed logins per account per 15 min. 🔜 trusted-proxy config |
 | BE-13 | P2 | Unbounded lists (timeline, feedback, messages); `/officer/tasks` `limit(100)` without ORDER BY | Code | 🔜 |
-| BE-14 | P2 | Refresh-token rotation has no reuse detection | Code | 🔜 |
+| BE-14 | P2 | Refresh-token rotation has no reuse detection | Code | ✅ a rotated token presented again (after a 30 s race window) revokes the session |
 
 ## 4. Platform / DevEx
 
 | # | Pri | Issue | Status |
 |---|---|---|---|
-| PL-1 | P0 | `APP_ENV` defaults to `development` → a forgotten env var ships demo login that mints **admin** tokens | 🔜 fail closed: require explicit `APP_ENV` |
+| PL-1 | P0 | `APP_ENV` defaults to `development` → a forgotten env var ships demo login that mints **admin** tokens | ✅ fails closed: only an explicit `APP_ENV=development` enables demo login and other conveniences |
 | PL-2 | P1 | Notifications never appear locally (no Celery worker) | ✅ opt-in inline outbox drain `NAGARSUNO_INLINE_OUTBOX=1` (agent) |
 | PL-3 | P1 | Test reads developer DB (`test_streams_ignore_access_tokens_in_query_strings`) | ✅ (agent) |
 | PL-4 | P1 | Playwright can only use its own downloaded browser or branded channels; when the download is blocked nothing runs | ✅ `NAGARSUNO_PLAYWRIGHT_EXECUTABLE` runs the suite on any installed Chromium-based browser |

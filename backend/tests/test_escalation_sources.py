@@ -53,7 +53,7 @@ def test_cited_records_remain_attached_and_submission_is_refused(client):
     assert description not in str(cited.json()["source_manifest"])
     approval = {"version": cited.json()["version"], "content_hash": cited.json()["content_hash"]}
     assert client.post(f"/api/v1/escalations/{dossier['id']}/approve", headers=citizen, json=approval).json()["sent"] is False
-    exported = client.get(f"/api/v1/escalations/{dossier['id']}/export.json", headers=citizen).json()
+    exported = client.post(f"/api/v1/escalations/{dossier['id']}/export.json", headers=citizen).json()
     assert exported["external_submission"] is False and exported["government_reference"] is None
     assert exported["source_manifest"]["citizen_evidence_ids"] == [evidence_id]
     assert client.post("/api/v1/users/me/consents", headers=citizen, json={"purpose": "EXTERNAL_ESCALATION_SUBMISSION", "granted": True, "policy_version": "v1"}).status_code == 201
@@ -63,7 +63,7 @@ def test_cited_records_remain_attached_and_submission_is_refused(client):
     assert client.post(f"/api/v1/escalations/{dossier['id']}/submit", headers=stranger).status_code == 404
     current = client.get(f"/api/v1/escalations/{dossier['id']}", headers=citizen).json()
     assert current["sent"] is False and current["approved"] is True
-    after_refusal = client.get(f"/api/v1/escalations/{dossier['id']}/export.json", headers=citizen).json()
+    after_refusal = client.post(f"/api/v1/escalations/{dossier['id']}/export.json", headers=citizen).json()
     assert after_refusal["external_submission"] is False and after_refusal["government_reference"] is None
     assert client.get(f"/api/v1/cases/{case_id}", headers=citizen).json()["dimensions"]["escalation"] == "SUBMISSION_REFUSED"
     kinds = [item["kind"] for item in client.get(f"/api/v1/cases/{case_id}/timeline", headers=citizen).json()]
@@ -109,7 +109,7 @@ def test_configured_external_submission_records_reference(client, monkeypatch):
     assert submitted.json()["sent"] is True and submitted.json()["reference"] == "WARD-123"
     assert calls[0]["dossier_id"] == dossier["id"] and calls[0]["case_id"] == case_id
     assert client.get(f"/api/v1/escalations/{dossier['id']}", headers=citizen).json()["sent"] is True
-    exported = client.get(f"/api/v1/escalations/{dossier['id']}/export.json", headers=citizen).json()
+    exported = client.post(f"/api/v1/escalations/{dossier['id']}/export.json", headers=citizen).json()
     assert exported["external_submission"] is True and exported["government_reference"] == "configured_http_endpoint:WARD-123"
     detail = client.get(f"/api/v1/cases/{case_id}", headers=citizen).json()
     assert detail["external_submission"] is True

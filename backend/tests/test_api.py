@@ -218,11 +218,13 @@ def test_assigned_officer_resolution_dispute_and_escalation(client, monkeypatch)
     drafted = client.get(f"/api/v1/cases/{case_id}", headers=citizen).json()["dimensions"]
     assert drafted["escalation"] == "DRAFTED" and drafted["latest_check_cited"] is True
     assert client.get(f"/api/v1/escalations/{dossier_id}", headers=other).status_code == 404
-    assert client.get(f"/api/v1/escalations/{dossier_id}/export", headers=citizen).status_code == 409
-    assert client.get(f"/api/v1/escalations/{dossier_id}/export.json", headers=citizen).status_code == 409
-    assert client.get(f"/api/v1/escalations/{dossier_id}/export.json", headers=other).status_code == 404
-    assert client.get(f"/api/v1/escalations/{dossier_id}/export.pdf", headers=citizen).status_code == 409
-    assert client.get(f"/api/v1/escalations/{dossier_id}/export.pdf", headers=other).status_code == 404
+    # BE-11: preparing an export writes an audit record, so it is never a GET.
+    for suffix in ("", ".json", ".pdf"): assert client.get(f"/api/v1/escalations/{dossier_id}/export{suffix}", headers=citizen).status_code == 405
+    assert client.post(f"/api/v1/escalations/{dossier_id}/export", headers=citizen).status_code == 409
+    assert client.post(f"/api/v1/escalations/{dossier_id}/export.json", headers=citizen).status_code == 409
+    assert client.post(f"/api/v1/escalations/{dossier_id}/export.json", headers=other).status_code == 404
+    assert client.post(f"/api/v1/escalations/{dossier_id}/export.pdf", headers=citizen).status_code == 409
+    assert client.post(f"/api/v1/escalations/{dossier_id}/export.pdf", headers=other).status_code == 404
     approval = {"version": dossier["version"], "content_hash": dossier["content_hash"]}
     assert client.post(f"/api/v1/escalations/{dossier_id}/approve", headers=citizen, json=approval).json()["approved"]
     assert client.get(f"/api/v1/cases/{case_id}", headers=citizen).json()["dimensions"]["escalation"] == "APPROVED"
@@ -231,19 +233,19 @@ def test_assigned_officer_resolution_dispute_and_escalation(client, monkeypatch)
         record = db.get(Escalation, dossier_id)
         record.source_manifest = {**record.source_manifest, "event_ids": []}
         db.commit()
-    assert client.get(f"/api/v1/escalations/{dossier_id}/export.json", headers=citizen).status_code == 409
+    assert client.post(f"/api/v1/escalations/{dossier_id}/export.json", headers=citizen).status_code == 409
     for db in app.dependency_overrides[session]():
         db.get(Escalation, dossier_id).source_manifest = dossier["source_manifest"]
         db.commit()
-    json_export = client.get(f"/api/v1/escalations/{dossier_id}/export.json", headers=citizen)
+    json_export = client.post(f"/api/v1/escalations/{dossier_id}/export.json", headers=citizen)
     assert json_export.status_code == 200 and json_export.headers["cache-control"] == "private, no-store"
     assert json_export.json()["source_manifest"] == dossier["source_manifest"]
     assert json_export.json()["content_hash"] == dossier["content_hash"] and not json_export.json()["external_submission"]
     import app.main as main
     monkeypatch.setattr(main, "render_dossier_pdf", lambda *args: b"%PDF-synthetic")
-    pdf = client.get(f"/api/v1/escalations/{dossier_id}/export.pdf", headers=citizen)
+    pdf = client.post(f"/api/v1/escalations/{dossier_id}/export.pdf", headers=citizen)
     assert pdf.status_code == 200 and pdf.content == b"%PDF-synthetic" and pdf.headers["content-type"] == "application/pdf"
-    assert "Pothole remains" in client.get(f"/api/v1/escalations/{dossier_id}/export", headers=citizen).text
+    assert "Pothole remains" in client.post(f"/api/v1/escalations/{dossier_id}/export", headers=citizen).text
     assert client.get(f"/api/v1/cases/{case_id}", headers=citizen).json()["dimensions"]["escalation"] == "EXPORT_PREPARED"
     changed = client.patch(f"/api/v1/escalations/{dossier_id}", headers=citizen, json={"content": "Redacted follow-up", "version": dossier["version"]}).json()
     assert not changed["approved"] and changed["version"] == 2
@@ -253,20 +255,20 @@ def test_assigned_officer_resolution_dispute_and_escalation(client, monkeypatch)
     assert replayed["id"] == dossier_id and replayed["content"] == "Redacted follow-up" and replayed["version"] == 2
     assert client.post(f"/api/v1/escalations/{dossier_id}/approve", headers=citizen, json=approval).status_code == 409
     assert client.patch(f"/api/v1/escalations/{dossier_id}", headers=citizen, json={"content": "Stale overwrite", "version": dossier["version"]}).status_code == 409
-    assert client.get(f"/api/v1/escalations/{dossier_id}/export", headers=citizen).status_code == 409
-    assert client.get(f"/api/v1/escalations/{dossier_id}/export.json", headers=citizen).status_code == 409
-    assert client.get(f"/api/v1/escalations/{dossier_id}/export.pdf", headers=citizen).status_code == 409
+    assert client.post(f"/api/v1/escalations/{dossier_id}/export", headers=citizen).status_code == 409
+    assert client.post(f"/api/v1/escalations/{dossier_id}/export.json", headers=citizen).status_code == 409
+    assert client.post(f"/api/v1/escalations/{dossier_id}/export.pdf", headers=citizen).status_code == 409
     assert client.post(f"/api/v1/escalations/{dossier_id}/approve", headers=citizen, json={"version": changed["version"], "content_hash": changed["content_hash"]}).status_code == 200
     def failed_render(*args):
         raise main.PDFTextIntegrityError("synthetic text mismatch")
     monkeypatch.setattr(main, "render_dossier_pdf", failed_render)
-    assert client.get(f"/api/v1/escalations/{dossier_id}/export.pdf", headers=citizen).status_code == 422
+    assert client.post(f"/api/v1/escalations/{dossier_id}/export.pdf", headers=citizen).status_code == 422
     def missing_renderer(*args):
         raise main.PDFRendererUnavailable("synthetic missing renderer")
     monkeypatch.setattr(main, "render_dossier_pdf", missing_renderer)
-    assert client.get(f"/api/v1/escalations/{dossier_id}/export.pdf", headers=citizen).status_code == 503
-    assert client.get(f"/api/v1/escalations/{dossier_id}/export", headers=citizen).text == "Redacted follow-up"
-    redacted = client.get(f"/api/v1/escalations/{dossier_id}/export.json", headers=citizen).json()
+    assert client.post(f"/api/v1/escalations/{dossier_id}/export.pdf", headers=citizen).status_code == 503
+    assert client.post(f"/api/v1/escalations/{dossier_id}/export", headers=citizen).text == "Redacted follow-up"
+    redacted = client.post(f"/api/v1/escalations/{dossier_id}/export.json", headers=citizen).json()
     assert redacted["source_manifest"] is None and redacted["content"] == "Redacted follow-up"
     assert client.get(f"/api/v1/cases/{case_id}", headers=citizen).json()["dimensions"]["escalation"] == "EXPORT_PREPARED"
     from app.models import EscalationExport
@@ -282,7 +284,7 @@ def test_assigned_officer_resolution_dispute_and_escalation(client, monkeypatch)
             db.commit()
         return b"%PDF-stale"
     monkeypatch.setattr(main, "render_dossier_pdf", changed_during_render)
-    assert client.get(f"/api/v1/escalations/{dossier_id}/export.pdf", headers=citizen).status_code == 409
+    assert client.post(f"/api/v1/escalations/{dossier_id}/export.pdf", headers=citizen).status_code == 409
     for db in app.dependency_overrides[session]():
         assert db.query(EscalationExport).filter_by(escalation_id=dossier_id, format="pdf").count() == 1
     assert client.get(f"/api/v1/cases/{case_id}/resolution", headers=citizen).json()["outcome"] == "CITIZEN_DISPUTES"

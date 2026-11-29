@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from urllib.parse import urlparse
 
 import httpx
+from .settings import is_development
 
 
 class ExternalSubmissionUnavailable(Exception):
@@ -31,7 +32,7 @@ def external_submission_configured() -> bool:
     parsed = urlparse(url)
     if parsed.scheme == "https":
         return bool(parsed.netloc)
-    return os.getenv("APP_ENV", "development") == "development" and parsed.scheme == "http" and bool(parsed.netloc)
+    return is_development() and parsed.scheme == "http" and bool(parsed.netloc)
 
 
 def external_submission_capabilities() -> dict:

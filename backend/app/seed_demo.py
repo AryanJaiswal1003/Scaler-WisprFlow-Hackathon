@@ -5,9 +5,10 @@ from sqlalchemy import select
 from .db import SessionLocal
 from .main import hasher
 from .models import User
+from .settings import is_development
 
 def main():
-    if os.getenv("APP_ENV", "development") != "development":
+    if not is_development():
         sys.exit("Demo bootstrap is available only in development mode")
     password = os.getenv("DEMO_PASSWORD", "")
     if len(password) < 12:

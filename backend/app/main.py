@@ -21,9 +21,10 @@ from pydantic import BaseModel, Field, field_validator, model_validator
 from sqlalchemy import delete, func, or_, select, text, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
+from .settings import is_development
 from .db import session, SessionLocal
 from .domain import route
-from .models import AccountDeletion, ApprovalWorkflow, AuthSession, Case, CitizenFeedback, ConsentRecord, Conversation, ConversationDeletion, ConversationMessage, ConversationTurn, Draft, Escalation, EscalationExport, Event, Evidence, EvidenceAssessment, Issue, IssueLink, LoginAttempt, MemoryRecord, Notification, OfficialResponse, OutboxEvent, ProcessingJob, ResolutionAssessment, ResponseEvidence, StoredObject, Task, TaskEvidence, User, UserPreferences, VoiceSession, VoiceTurn
+from .models import AccountDeletion, ApprovalWorkflow, AuthSession, Case, CitizenFeedback, ConsentRecord, Conversation, ConversationDeletion, ConversationMessage, ConversationTurn, Draft, Escalation, EscalationExport, Event, Evidence, EvidenceAssessment, Issue, IssueLink, LoginAttempt, MemoryRecord, RetiredRefreshToken, Notification, OfficialResponse, OutboxEvent, ProcessingJob, ResolutionAssessment, ResponseEvidence, StoredObject, Task, TaskEvidence, User, UserPreferences, VoiceSession, VoiceTurn
 from .account_deletion import account_status, close_account
 from .issue_links import exact_reader, history_view, issue_view, nearby_candidates, recurrence_view, visible_issue
 from .vision import EVIDENCE_MEDIA_TYPES, MAX_UPLOAD_BYTES, InvalidImage, assess_keyless, image_evidence, sanitize_citizen_evidence, sanitize_image
@@ -65,7 +66,7 @@ INLINE_OUTBOX_INTERVAL_SECONDS = 3.0
 logger = logging.getLogger("nagarsuno.api")
 
 def inline_outbox_enabled() -> bool:
-    return os.getenv("APP_ENV", "development") == "development" and os.getenv("NAGARSUNO_INLINE_OUTBOX", "").strip() == "1"
+    return is_development() and os.getenv("NAGARSUNO_INLINE_OUTBOX", "").strip() == "1"
 
 def drain_outbox_once() -> int:
     with SessionLocal() as db:
@@ -111,10 +112,10 @@ bearer = HTTPBearer()
 hasher = PasswordHasher()
 secret = os.getenv("JWT_SECRET", "")
 if not secret:
-    if os.getenv("APP_ENV", "development") != "development":
+    if not is_development():
         raise RuntimeError("JWT_SECRET is required outside development")
     secret = secrets.token_urlsafe(48)
-if os.getenv("APP_ENV", "development") != "development" and (len(secret) < 32 or secret.startswith("development-only")):
+if not is_development() and (len(secret) < 32 or secret.startswith("development-only")):
     raise RuntimeError("JWT_SECRET must be a strong unique secret outside development")
 dummy_hash = hasher.hash(secrets.token_urlsafe(32))
 
@@ -424,6 +425,15 @@ def session_response(user: User, auth_session: AuthSession, refresh_token: str):
     return {"access_token": token(user, auth_session.id), "refresh_token": refresh_token, "token_type": "bearer", "expires_in": 900, "role": user.role}
 
 AUTH_ATTEMPTS_PER_MINUTE = 20
+# Failed logins per account (any network address) before a cool-off. Bounds
+# password guessing that rotates addresses; the cost is that someone who knows
+# an email can make its owner wait 15 minutes.
+LOGIN_FAILURES_PER_ACCOUNT = 10
+LOGIN_ACCOUNT_WINDOW_SECONDS = 900
+# A rotated refresh token presented again within this window is treated as two
+# requests racing (double click, two in-flight calls), not as theft.
+REFRESH_REUSE_GRACE_SECONDS = 30
+REFRESH_TOKEN_SECONDS = 7 * 86400
 
 def _auth_source_hash(purpose: str, request: Request) -> str:
     source = request.client.host if request.client else "unknown"
@@ -441,6 +451,15 @@ def check_auth_limit(db: Session, purpose: str, request: Request, now: int) -> N
 def record_auth_attempt(db: Session, purpose: str, request: Request, now: int) -> None:
     db.add(LoginAttempt(source_hash=_auth_source_hash(purpose, request), attempted_at=now))
     db.commit()
+
+def _account_hash(email: str) -> str:
+    return digest(f"{secret}:login-account:{email}")
+
+def check_account_limit(db: Session, email: str, now: int) -> None:
+    failures = db.scalar(select(func.count()).select_from(LoginAttempt).where(LoginAttempt.source_hash == _account_hash(email), LoginAttempt.attempted_at > now - LOGIN_ACCOUNT_WINDOW_SECONDS))
+    if failures >= LOGIN_FAILURES_PER_ACCOUNT:
+        db.commit()
+        raise HTTPException(429, "Too many failed sign-in attempts for this account; try again later", headers={"Retry-After": str(LOGIN_ACCOUNT_WINDOW_SECONDS)})
 
 def rate_limit_auth_attempt(db: Session, purpose: str, request: Request, now: int) -> None:
     """Counts every attempt (used for registration)."""
@@ -586,7 +605,7 @@ def system_capabilities():
     from .map_defaults import map_capabilities
     submission = external_submission_capabilities()
     routing = published_rules()
-    return {"schema_version": 1, "intake": {"languages": list(SUPPORTED_INTAKE_LANGUAGES), "categories": sorted(CATEGORIES), "location_sources": ["user_selected", "gps", "geocoder", "manual"], "preference_languages": list(get_args(PreferencesInput.model_fields["language"].annotation)), "communication": list(get_args(PreferencesInput.model_fields["communication"].annotation))}, "evidence": {"media_types": list(EVIDENCE_MEDIA_TYPES), "max_bytes": MAX_UPLOAD_BYTES}, "voice": voice_capabilities(), "vision": {"keyless_available": True, "gemini_configured": gemini_configured(), "live_verified": False}, "semantic_matching": semantic_capabilities(), "routing": {"mode": routing["mode"], "ruleset_id": routing["ruleset_id"], "rules_version": routing["rules_version"], "jurisdiction": routing["jurisdiction"], "jurisdiction_verified": routing["jurisdiction_verified"], "rules_published": True, "source_count": len(routing["sources"]), "limitations": routing["limitations"]}, "events": {"transport": "notification_poll", "sse": True, "sse_scope": "notifications_and_case_activity", "notification_types": sorted(MESSAGES)}, "jobs": {"active": ["QUEUED", "RUNNING"], "terminal": ["SUCCEEDED", "CANCELLED", "UNKNOWN"]}, "maps": map_capabilities(), "rti": rti_capabilities(), "submission": submission, "external_submission": submission["available"], "auth": {"demo_login": os.getenv("APP_ENV", "development") == "development", "access_token_seconds": 900, "refresh_transport": "response_body"}}
+    return {"schema_version": 1, "intake": {"languages": list(SUPPORTED_INTAKE_LANGUAGES), "categories": sorted(CATEGORIES), "location_sources": ["user_selected", "gps", "geocoder", "manual"], "preference_languages": list(get_args(PreferencesInput.model_fields["language"].annotation)), "communication": list(get_args(PreferencesInput.model_fields["communication"].annotation))}, "evidence": {"media_types": list(EVIDENCE_MEDIA_TYPES), "max_bytes": MAX_UPLOAD_BYTES}, "voice": voice_capabilities(), "vision": {"keyless_available": True, "gemini_configured": gemini_configured(), "live_verified": False}, "semantic_matching": semantic_capabilities(), "routing": {"mode": routing["mode"], "ruleset_id": routing["ruleset_id"], "rules_version": routing["rules_version"], "jurisdiction": routing["jurisdiction"], "jurisdiction_verified": routing["jurisdiction_verified"], "rules_published": True, "source_count": len(routing["sources"]), "limitations": routing["limitations"]}, "events": {"transport": "notification_poll", "sse": True, "sse_scope": "notifications_and_case_activity", "notification_types": sorted(MESSAGES)}, "jobs": {"active": ["QUEUED", "RUNNING"], "terminal": ["SUCCEEDED", "CANCELLED", "UNKNOWN"]}, "maps": map_capabilities(), "rti": rti_capabilities(), "submission": submission, "external_submission": submission["available"], "auth": {"demo_login": is_development(), "access_token_seconds": 900, "refresh_transport": "response_body"}}
 
 def ensure_demo_user(persona: str, db: Session) -> User:
     email = DEMO_ACCOUNTS[persona]
@@ -599,7 +618,7 @@ def ensure_demo_user(persona: str, db: Session) -> User:
 
 @app.post("/api/v1/auth/demo")
 def demo_login(body: DemoLogin, db: Session = Depends(session)):
-    if os.getenv("APP_ENV", "development") != "development": raise HTTPException(404, "Not found")
+    if not is_development(): raise HTTPException(404, "Not found")
     for persona in DEMO_ACCOUNTS: ensure_demo_user(persona, db)
     user = ensure_demo_user(body.persona, db)
     refresh_token = secrets.token_urlsafe(48)
@@ -623,13 +642,16 @@ def login(body: Credentials, request: Request, db: Session = Depends(session)):
     now = int(time.time())
     # Checked before the password so guessing stays bounded; only failures
     # are counted, so people sharing one network address can still sign in.
+    email = body.email.strip().lower()
     check_auth_limit(db, "login", request, now)
-    user = db.scalar(select(User).where(User.email == body.email.strip().lower()))
+    check_account_limit(db, email, now)
+    user = db.scalar(select(User).where(User.email == email))
     try:
         valid = hasher.verify(user.password_hash if user and user.closed_at is None else dummy_hash, body.password)
         if not user or user.closed_at is not None or not valid: raise ValueError()
     except (VerifyMismatchError, InvalidHashError, ValueError):
         db.rollback()
+        db.add(LoginAttempt(source_hash=_account_hash(email), attempted_at=now))
         record_auth_attempt(db, "login", request, now)
         raise HTTPException(401, "Invalid credentials")
     refresh_token = secrets.token_urlsafe(48)
@@ -649,6 +671,12 @@ def refresh(body: RefreshInput, request: Request, db: Session = Depends(session)
     row = db.execute(statement).first()
     if not row:
         db.rollback()
+        retired = db.get(RetiredRefreshToken, old_hash)
+        if retired is not None and now - retired.retired_at >= REFRESH_REUSE_GRACE_SECONDS:
+            # A token that was already rotated away came back: someone holds a
+            # copy. Revoke the session so neither copy keeps working (BE-14).
+            db.execute(update(AuthSession).where(AuthSession.id == retired.session_id).values(revoked=True))
+            db.commit()
         check_auth_limit(db, "refresh", request, now)
         record_auth_attempt(db, "refresh", request, now)
         raise HTTPException(401, "Invalid or expired refresh token")
@@ -657,6 +685,8 @@ def refresh(body: RefreshInput, request: Request, db: Session = Depends(session)
     if not user or user.closed_at is not None or not auth_session:
         db.rollback()
         raise HTTPException(401, "Invalid or expired refresh token")
+    db.add(RetiredRefreshToken(refresh_hash=old_hash, session_id=row.id, retired_at=now))
+    db.execute(delete(RetiredRefreshToken).where(RetiredRefreshToken.retired_at < now - REFRESH_TOKEN_SECONDS))
     db.commit()
     return session_response(user, auth_session, replacement)
 
@@ -2343,16 +2373,16 @@ def prepare_escalation_export(escalation_id: str, user: User, db: Session, expor
     db.commit()
     return output
 
-@app.get("/api/v1/escalations/{escalation_id}/export", response_class=PlainTextResponse)
+@app.post("/api/v1/escalations/{escalation_id}/export", response_class=PlainTextResponse)
 def export_escalation(escalation_id: str, user: User = Depends(identity), db: Session = Depends(session)):
     output = prepare_escalation_export(escalation_id, user, db, "text")
     return PlainTextResponse(output["content"], headers={"Cache-Control": "private, no-store"})
 
-@app.get("/api/v1/escalations/{escalation_id}/export.json")
+@app.post("/api/v1/escalations/{escalation_id}/export.json")
 def export_escalation_json(escalation_id: str, user: User = Depends(identity), db: Session = Depends(session)):
     return JSONResponse(prepare_escalation_export(escalation_id, user, db, "json"), headers={"Cache-Control": "private, no-store"})
 
-@app.get("/api/v1/escalations/{escalation_id}/export.pdf")
+@app.post("/api/v1/escalations/{escalation_id}/export.pdf")
 def export_escalation_pdf(escalation_id: str, user: User = Depends(identity), db: Session = Depends(session)):
     d = owned_escalation(escalation_id, user, db)
     content_hash = escalation_hash(d)
