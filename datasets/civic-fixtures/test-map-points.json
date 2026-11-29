@@ -1,0 +1,18 @@
+{
+  "schema_version": 1,
+  "notes": "Synthetic coordinates for automated tests only. Not production jurisdiction data.",
+  "points": {
+    "alpha": {
+      "latitude": 12.9716,
+      "longitude": 77.5946,
+      "location_source": "user_selected",
+      "location_uncertainty_m": 25
+    },
+    "beta": {
+      "latitude": 12.972,
+      "longitude": 77.5946,
+      "location_source": "user_selected",
+      "location_uncertainty_m": 25
+    }
+  }
+}

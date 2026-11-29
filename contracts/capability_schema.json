@@ -1,0 +1,236 @@
+{
+  "description": "Live shape of GET /api/v1/system/capabilities. Clients should prefer the live endpoint over a static copy.",
+  "endpoint": "/api/v1/system/capabilities",
+  "example": {
+    "auth": {
+      "access_token_seconds": 900,
+      "demo_login": true,
+      "refresh_transport": "response_body"
+    },
+    "events": {
+      "notification_types": [
+        "case.cancelled",
+        "case.created",
+        "department.task.acknowledged",
+        "department.task.agency_corrected",
+        "department.task.assigned",
+        "department.task.completed",
+        "department.task.reopened",
+        "department.task.unblocked",
+        "escalation.approved",
+        "escalation.drafted",
+        "escalation.exported",
+        "escalation.submission_refused",
+        "escalation.submitted",
+        "issue.linked",
+        "resolution.citizen_confirmed",
+        "resolution.disputed",
+        "resolution.verification.requested"
+      ],
+      "sse": true,
+      "sse_scope": "notifications_and_case_activity",
+      "transport": "notification_poll"
+    },
+    "evidence": {
+      "max_bytes": 5242880,
+      "media_types": [
+        "image/jpeg",
+        "image/png",
+        "application/pdf",
+        "video/mp4",
+        "video/quicktime",
+        "video/webm"
+      ]
+    },
+    "external_submission": false,
+    "intake": {
+      "categories": [
+        "drainage",
+        "garbage",
+        "other",
+        "pothole",
+        "road_damage",
+        "sewage",
+        "streetlight",
+        "water_leak",
+        "waterlogging"
+      ],
+      "communication": [
+        "text",
+        "voice"
+      ],
+      "languages": [
+        "en",
+        "hi",
+        "kn"
+      ],
+      "location_sources": [
+        "user_selected",
+        "gps",
+        "geocoder",
+        "manual"
+      ],
+      "preference_languages": [
+        "en",
+        "hi",
+        "kn",
+        "ta",
+        "te",
+        "ml"
+      ]
+    },
+    "jobs": {
+      "active": [
+        "QUEUED",
+        "RUNNING"
+      ],
+      "terminal": [
+        "SUCCEEDED",
+        "CANCELLED",
+        "UNKNOWN"
+      ]
+    },
+    "maps": {
+      "default_center": {
+        "latitude": 12.9716,
+        "longitude": 77.5946,
+        "zoom": 12.0
+      },
+      "geocoder": false,
+      "public_geojson": true,
+      "style_url": "https://tiles.openfreemap.org/styles/liberty"
+    },
+    "routing": {
+      "jurisdiction": "Bengaluru pilot area",
+      "jurisdiction_verified": false,
+      "limitations": [
+        "This RC1 seed is source-backed for broad department responsibility only; it does not contain authoritative ward polygons, road-centerline ownership, utility asset maps or service-level commitments.",
+        "Every route remains review-required before external submission because exact jurisdiction and infrastructure ownership are not yet verified.",
+        "Non-official explainers and news articles were used only to discover official sources and were not encoded as authority.",
+        "The application must request clarification or officer review when category, location, infrastructure ownership or agency responsibility is ambiguous."
+      ],
+      "mode": "source_backed_rules",
+      "rules_published": true,
+      "rules_version": "2026.11.29-rc1",
+      "ruleset_id": "bengaluru-civic-knowledge-pilot",
+      "source_count": 7
+    },
+    "rti": {
+      "agui": {
+        "agent_id": "rti_fill_agent",
+        "available": true,
+        "endpoint_path": "/api/v1/agui/rti",
+        "files_on_portal": false,
+        "fills_form": true
+      },
+      "available": true,
+      "direct_submit": false,
+      "jurisdiction": "Karnataka",
+      "limitations": [
+        "NagarSuno prepares the wording and opens the official website.",
+        "The CopilotKit AG-UI agent fills the RTI form fields from case records; it does not submit on the government portal.",
+        "The citizen must complete identity, fee and submission steps on the government portal.",
+        "Opening the portal is not proof that an RTI was filed.",
+        "No government registration number is invented by NagarSuno."
+      ],
+      "portal_label": "Karnataka RTI Online",
+      "portal_url": "https://rtionline.karnataka.gov.in/index.php?lan=E",
+      "profile": "karnataka"
+    },
+    "schema_version": 1,
+    "semantic_matching": {
+      "auto_merge": false,
+      "explicit_confirmation_required": true,
+      "image": {
+        "available": false,
+        "model": null,
+        "provider": null,
+        "reason": "Azure AI Vision image embeddings are not configured",
+        "requires_consent": [
+          "EXTERNAL_IMAGE_PROCESSING"
+        ]
+      },
+      "provider": "azure",
+      "text": {
+        "available": false,
+        "model": null,
+        "provider": null,
+        "reason": "Azure OpenAI embeddings are not configured",
+        "requires_consent": [
+          "EXTERNAL_LANGUAGE_MODEL_PROCESSING"
+        ]
+      }
+    },
+    "submission": {
+      "available": false,
+      "provider": null,
+      "reason": "No authorised external submission destination is configured",
+      "requires_consent": [
+        "EXTERNAL_ESCALATION_SUBMISSION"
+      ]
+    },
+    "vision": {
+      "gemini_configured": false,
+      "keyless_available": true,
+      "live_verified": false
+    },
+    "voice": {
+      "continuous_streaming": {
+        "available": false,
+        "reason": "Continuous streaming transcripts are not integrated; Deepgram audio turns are request/response."
+      },
+      "live_voice": {
+        "audio_processed": false,
+        "available": false,
+        "max_audio_bytes": 10485760,
+        "model": null,
+        "provider": null,
+        "reason": "No speech provider configured",
+        "requires_consent": [
+          "CONVERSATION_STORAGE",
+          "MICROPHONE_PROCESSING",
+          "EXTERNAL_SPEECH_PROCESSING"
+        ]
+      },
+      "local_voice": {
+        "available": false
+      },
+      "providers": {
+        "deepgram": {
+          "available": false,
+          "configured": false,
+          "mode": "http_audio_turns",
+          "model": null
+        },
+        "livekit": {
+          "available": false,
+          "configured": false,
+          "mode": null,
+          "reason": "LiveKit credentials are not configured."
+        },
+        "sarvam": {
+          "available": false,
+          "configured": false,
+          "mode": null,
+          "reason": "Sarvam credentials are not configured."
+        },
+        "wispr_flow": {
+          "available": false,
+          "configured": false,
+          "mode": "http_audio_turns",
+          "model": null,
+          "reason": "Wispr Flow API key is not configured."
+        }
+      },
+      "simulation": {
+        "audio_processed": false,
+        "available": true,
+        "language": "en"
+      },
+      "text": {
+        "available": true
+      }
+    }
+  },
+  "schema_version": 1
+}

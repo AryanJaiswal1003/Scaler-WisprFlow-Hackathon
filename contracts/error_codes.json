@@ -1,0 +1,42 @@
+{
+  "http_codes": {
+    "SUBMISSION_REFUSED": {
+      "detail": "Escalation cannot be sent. No authorised destination is configured.",
+      "http_status": 409
+    }
+  },
+  "http_error_body": {
+    "code": "optional string present on coded failures",
+    "detail": "string"
+  },
+  "resource_codes": {
+    "CASE_NOT_FOUND": {
+      "surface": "outbox_event.failure_code"
+    },
+    "CHECKPOINT_CLEANUP_FAILED": {
+      "surface": "conversation_deletion.last_error_code"
+    },
+    "EVIDENCE_OR_CONSENT_CHANGED": {
+      "surface": "processing_job.error_code"
+    },
+    "EVIDENCE_OR_CONSENT_UNAVAILABLE": {
+      "surface": "processing_job.error_code"
+    },
+    "EVIDENCE_STORAGE_UNAVAILABLE": {
+      "surface": "processing_job.error_code"
+    },
+    "GEMINI_UNAVAILABLE": {
+      "surface": "outbox_event.payload.code"
+    },
+    "RECIPIENT_NOT_FOUND": {
+      "surface": "outbox_event.failure_code"
+    },
+    "USER_CANCELLED": {
+      "surface": "processing_job.error_code"
+    },
+    "WORKER_INTERRUPTED": {
+      "surface": "processing_job.error_code"
+    }
+  },
+  "schema_version": 1
+}

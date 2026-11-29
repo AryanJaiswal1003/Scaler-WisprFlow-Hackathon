@@ -1,0 +1,135 @@
+services:
+  redis:
+    image: redis:7-alpine
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+  database:
+    image: postgis/postgis:16-3.7
+    environment:
+      POSTGRES_DB: nagarsuno
+      POSTGRES_USER: nagarsuno
+      POSTGRES_PASSWORD: development-only
+    volumes:
+      - database_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U nagarsuno -d nagarsuno"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+  objectstore:
+    image: quay.io/minio/minio:RELEASE.2025-04-22T22-12-26Z
+    command: ["server", "/data", "--address", ":9000", "--console-address", ":9001"]
+    environment:
+      MINIO_ROOT_USER: nagarsuno-local
+      MINIO_ROOT_PASSWORD: development-only-change-me
+    volumes:
+      - object_store_data:/data
+  storage-init:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    command: ["python", "-m", "app.init_storage"]
+    environment:
+      NAGARSUNO_S3_ENDPOINT: http://objectstore:9000
+      NAGARSUNO_S3_BUCKET: nagarsuno-private
+      NAGARSUNO_S3_ACCESS_KEY: nagarsuno-local
+      NAGARSUNO_S3_SECRET_KEY: development-only-change-me
+    depends_on:
+      objectstore:
+        condition: service_started
+  api:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    environment:
+      DATABASE_URL: postgresql+psycopg://nagarsuno:development-only@database:5432/nagarsuno
+      APP_ENV: development
+      JWT_SECRET: development-only-change-before-deployment
+      DEEPGRAM_API_KEY: ${DEEPGRAM_API_KEY:-}
+      DEEPGRAM_MODEL: ${DEEPGRAM_MODEL:-nova-3}
+      DEEPGRAM_LANGUAGE: ${DEEPGRAM_LANGUAGE:-}
+      WISPR_FLOW_API_KEY: ${WISPR_FLOW_API_KEY:-}
+      WISPR_FLOW_BASE_URL: ${WISPR_FLOW_BASE_URL:-https://platform-api.wisprflow.ai/api/v1/dash}
+      WISPR_FLOW_LANGUAGES: ${WISPR_FLOW_LANGUAGES:-en}
+      WISPR_FLOW_TIMEOUT_SECONDS: ${WISPR_FLOW_TIMEOUT_SECONDS:-30}
+      WISPR_FLOW_TOKEN_DURATION_SECONDS: ${WISPR_FLOW_TOKEN_DURATION_SECONDS:-600}
+      VOICE_TRANSCRIPTION_PROVIDER: ${VOICE_TRANSCRIPTION_PROVIDER:-}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GEMINI_VISION_MODEL: ${GEMINI_VISION_MODEL:-}
+      AZURE_OPENAI_ENDPOINT: ${AZURE_OPENAI_ENDPOINT:-}
+      AZURE_OPENAI_API_KEY: ${AZURE_OPENAI_API_KEY:-}
+      AZURE_OPENAI_EMBEDDING_DEPLOYMENT: ${AZURE_OPENAI_EMBEDDING_DEPLOYMENT:-}
+      AZURE_OPENAI_API_VERSION: ${AZURE_OPENAI_API_VERSION:-2024-02-01}
+      AZURE_AI_VISION_ENDPOINT: ${AZURE_AI_VISION_ENDPOINT:-}
+      AZURE_AI_VISION_API_KEY: ${AZURE_AI_VISION_API_KEY:-}
+      AZURE_AI_VISION_API_VERSION: ${AZURE_AI_VISION_API_VERSION:-2023-02-01-preview}
+      NAGARSUNO_ESCALATION_SUBMISSION_URL: ${NAGARSUNO_ESCALATION_SUBMISSION_URL:-}
+      NAGARSUNO_ESCALATION_SUBMISSION_TOKEN: ${NAGARSUNO_ESCALATION_SUBMISSION_TOKEN:-}
+      NAGARSUNO_EVIDENCE_STORAGE: s3
+      NAGARSUNO_S3_ENDPOINT: http://objectstore:9000
+      NAGARSUNO_S3_BUCKET: nagarsuno-private
+      NAGARSUNO_S3_ACCESS_KEY: nagarsuno-local
+      NAGARSUNO_S3_SECRET_KEY: development-only-change-me
+    ports:
+      - "127.0.0.1:8000:8000"
+    depends_on:
+      database:
+        condition: service_healthy
+      storage-init:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health/ready', timeout=3)"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+  web:
+    build: ./apps/web
+    ports:
+      - "127.0.0.1:8080:80"
+    depends_on:
+      api:
+        condition: service_healthy
+  worker:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    command: ["python", "-m", "celery", "-A", "app.worker:celery_app", "worker", "--beat", "--loglevel=INFO", "--concurrency=1"]
+    environment:
+      DATABASE_URL: postgresql+psycopg://nagarsuno:development-only@database:5432/nagarsuno
+      CELERY_BROKER_URL: redis://redis:6379/0
+      DEEPGRAM_API_KEY: ${DEEPGRAM_API_KEY:-}
+      DEEPGRAM_MODEL: ${DEEPGRAM_MODEL:-nova-3}
+      DEEPGRAM_LANGUAGE: ${DEEPGRAM_LANGUAGE:-}
+      WISPR_FLOW_API_KEY: ${WISPR_FLOW_API_KEY:-}
+      WISPR_FLOW_BASE_URL: ${WISPR_FLOW_BASE_URL:-https://platform-api.wisprflow.ai/api/v1/dash}
+      WISPR_FLOW_LANGUAGES: ${WISPR_FLOW_LANGUAGES:-en}
+      WISPR_FLOW_TIMEOUT_SECONDS: ${WISPR_FLOW_TIMEOUT_SECONDS:-30}
+      WISPR_FLOW_TOKEN_DURATION_SECONDS: ${WISPR_FLOW_TOKEN_DURATION_SECONDS:-600}
+      VOICE_TRANSCRIPTION_PROVIDER: ${VOICE_TRANSCRIPTION_PROVIDER:-}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GEMINI_VISION_MODEL: ${GEMINI_VISION_MODEL:-}
+      AZURE_OPENAI_ENDPOINT: ${AZURE_OPENAI_ENDPOINT:-}
+      AZURE_OPENAI_API_KEY: ${AZURE_OPENAI_API_KEY:-}
+      AZURE_OPENAI_EMBEDDING_DEPLOYMENT: ${AZURE_OPENAI_EMBEDDING_DEPLOYMENT:-}
+      AZURE_OPENAI_API_VERSION: ${AZURE_OPENAI_API_VERSION:-2024-02-01}
+      AZURE_AI_VISION_ENDPOINT: ${AZURE_AI_VISION_ENDPOINT:-}
+      AZURE_AI_VISION_API_KEY: ${AZURE_AI_VISION_API_KEY:-}
+      AZURE_AI_VISION_API_VERSION: ${AZURE_AI_VISION_API_VERSION:-2023-02-01-preview}
+      NAGARSUNO_ESCALATION_SUBMISSION_URL: ${NAGARSUNO_ESCALATION_SUBMISSION_URL:-}
+      NAGARSUNO_ESCALATION_SUBMISSION_TOKEN: ${NAGARSUNO_ESCALATION_SUBMISSION_TOKEN:-}
+      NAGARSUNO_EVIDENCE_STORAGE: s3
+      NAGARSUNO_S3_ENDPOINT: http://objectstore:9000
+      NAGARSUNO_S3_BUCKET: nagarsuno-private
+      NAGARSUNO_S3_ACCESS_KEY: nagarsuno-local
+      NAGARSUNO_S3_SECRET_KEY: development-only-change-me
+    depends_on:
+      api:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+volumes:
+  database_data:
+  object_store_data:

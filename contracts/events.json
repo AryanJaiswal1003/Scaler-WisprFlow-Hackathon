@@ -1,0 +1,177 @@
+{
+  "domain_events": {
+    "conversation.cancelled": {
+      "aggregate": "conversation",
+      "schema_version": 1
+    },
+    "conversation.turn": {
+      "aggregate": "conversation",
+      "schema_version": 1
+    },
+    "draft.confirmed": {
+      "aggregate": "draft",
+      "schema_version": 1
+    },
+    "draft.updated": {
+      "aggregate": "draft",
+      "schema_version": 1
+    },
+    "evidence.analysis": {
+      "aggregate": "evidence",
+      "schema_version": 1
+    },
+    "provider.degraded": {
+      "aggregate": "evidence",
+      "schema_version": 1
+    },
+    "provider.recovered": {
+      "aggregate": "evidence",
+      "schema_version": 1
+    }
+  },
+  "notification_events": {
+    "case.cancelled": {
+      "message": "The citizen cancelled this complaint in NagarSuno. It has not been sent to an authority.",
+      "payload": {
+        "case_id": "string",
+        "recipient_id": "string",
+        "schema_version": 1
+      }
+    },
+    "case.created": {
+      "message": "Your complaint was created in NagarSuno. It has not been sent to an authority.",
+      "payload": {
+        "case_id": "string",
+        "recipient_id": "string",
+        "schema_version": 1
+      }
+    },
+    "department.task.acknowledged": {
+      "message": "An assigned officer acknowledged a department task in NagarSuno. It has not been sent to an authority.",
+      "payload": {
+        "case_id": "string",
+        "recipient_id": "string",
+        "schema_version": 1
+      }
+    },
+    "department.task.agency_corrected": {
+      "message": "An officer corrected the suggested department on a task in NagarSuno. Jurisdiction is not verified and it has not been sent to an authority.",
+      "payload": {
+        "case_id": "string",
+        "recipient_id": "string",
+        "schema_version": 1
+      }
+    },
+    "department.task.assigned": {
+      "message": "A department task assignment changed in NagarSuno. It has not been sent to an authority.",
+      "payload": {
+        "case_id": "string",
+        "recipient_id": "string",
+        "schema_version": 1
+      }
+    },
+    "department.task.completed": {
+      "message": "A department task was recorded complete in NagarSuno. This does not establish that the problem is physically resolved.",
+      "payload": {
+        "case_id": "string",
+        "recipient_id": "string",
+        "schema_version": 1
+      }
+    },
+    "department.task.reopened": {
+      "message": "A completed department task was reopened in NagarSuno. This does not establish that the problem is physically resolved.",
+      "payload": {
+        "case_id": "string",
+        "recipient_id": "string",
+        "schema_version": 1
+      }
+    },
+    "department.task.unblocked": {
+      "message": "A department task is no longer blocked by its prerequisite in NagarSuno. It has not been sent to an authority.",
+      "payload": {
+        "case_id": "string",
+        "recipient_id": "string",
+        "schema_version": 1
+      }
+    },
+    "escalation.approved": {
+      "message": "An escalation draft was approved for export in NagarSuno. It has not been sent to an authority.",
+      "payload": {
+        "case_id": "string",
+        "recipient_id": "string",
+        "schema_version": 1
+      }
+    },
+    "escalation.drafted": {
+      "message": "An escalation draft was created in NagarSuno. It has not been sent to an authority.",
+      "payload": {
+        "case_id": "string",
+        "recipient_id": "string",
+        "schema_version": 1
+      }
+    },
+    "escalation.exported": {
+      "message": "An escalation export was prepared in NagarSuno. It has not been sent to an authority.",
+      "payload": {
+        "case_id": "string",
+        "recipient_id": "string",
+        "schema_version": 1
+      }
+    },
+    "escalation.submission_refused": {
+      "message": "An escalation send was refused in NagarSuno. No authorised destination is configured and it has not been sent to an authority.",
+      "payload": {
+        "case_id": "string",
+        "recipient_id": "string",
+        "schema_version": 1
+      }
+    },
+    "escalation.submitted": {
+      "message": "An escalation dossier was submitted through the configured external destination.",
+      "payload": {
+        "case_id": "string",
+        "recipient_id": "string",
+        "schema_version": 1
+      }
+    },
+    "issue.linked": {
+      "message": "A citizen confirmed that their report refers to the same condition as another report in NagarSuno. The reports were not merged and nothing was sent to an authority.",
+      "payload": {
+        "case_id": "string",
+        "recipient_id": "string",
+        "schema_version": 1
+      }
+    },
+    "resolution.citizen_confirmed": {
+      "message": "The citizen confirmed the latest response in NagarSuno. This is the citizen's report, not independent physical verification.",
+      "payload": {
+        "case_id": "string",
+        "recipient_id": "string",
+        "schema_version": 1
+      }
+    },
+    "resolution.disputed": {
+      "message": "The citizen disputed the latest response in NagarSuno. Review the current assessment before acting.",
+      "payload": {
+        "case_id": "string",
+        "recipient_id": "string",
+        "schema_version": 1
+      }
+    },
+    "resolution.verification.requested": {
+      "message": "An officer recorded a response. View the latest case status and assessment in NagarSuno.",
+      "payload": {
+        "case_id": "string",
+        "recipient_id": "string",
+        "schema_version": 1
+      }
+    }
+  },
+  "schema_version": 1,
+  "transport": {
+    "notifications": "poll_and_sse",
+    "ordered_log": false,
+    "outbox": true,
+    "sse_scope": "notifications_and_case_activity"
+  }
+}

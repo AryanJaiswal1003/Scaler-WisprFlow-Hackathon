@@ -1,0 +1,14 @@
+{
+  "ruleset_id": "bengaluru-demo",
+  "version": "2",
+  "source": "Synthetic hackathon demonstration; not verified jurisdiction data",
+  "rules": [
+    {"id":"demo-water", "key":"water", "categories":["pothole", "water_leak"], "agency":"Water department (simulated)", "action":"Investigate reported water leak", "reason":"The selected category is configured to require a simulated water-department review before road restoration."},
+    {"id":"demo-road", "key":"road", "categories":["pothole", "road_damage"], "agency":"Road department (simulated)", "action":"Inspect and restore road", "reason":"The selected category is configured as a road-defect responsibility."},
+    {"id":"demo-waste", "key":"waste", "categories":["garbage"], "agency":"Waste department (simulated)", "action":"Inspect reported waste", "reason":"The selected category is configured as a waste responsibility."},
+    {"id":"demo-drainage", "key":"drainage", "categories":["drainage", "waterlogging", "sewage"], "agency":"Drainage department (simulated)", "action":"Inspect reported drainage or sewage issue", "reason":"The selected category is configured as a drainage, waterlogging or sewage responsibility."},
+    {"id":"demo-light", "key":"light", "categories":["streetlight"], "agency":"Streetlight department (simulated)", "action":"Inspect reported streetlight", "reason":"The selected category is configured as a streetlight responsibility."}
+  ],
+  "dependencies": [{"task":"road", "prerequisite":"water", "reason":"Demonstration sequencing: inspect the suspected leak before road restoration."}],
+  "fallback": {"id":"demo-triage", "key":"review", "agency":"Civic triage (simulated)", "action":"Review responsibility", "reason":"No demonstration rule matched; manual triage is required."}
+}

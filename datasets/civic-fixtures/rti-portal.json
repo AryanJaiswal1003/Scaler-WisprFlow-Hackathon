@@ -1,0 +1,21 @@
+{
+  "schema_version": 1,
+  "notes": "Official public RTI portals. NagarSuno opens these sites for handoff; it does not authenticate or submit applications on the citizen's behalf.",
+  "default_profile": "karnataka",
+  "profiles": {
+    "karnataka": {
+      "label": "Karnataka RTI Online",
+      "portal_url": "https://rtionline.karnataka.gov.in/",
+      "request_url": "https://rtionline.karnataka.gov.in/index.php?lan=E",
+      "jurisdiction": "Karnataka",
+      "direct_api_submit": false
+    },
+    "central": {
+      "label": "Central RTI Online",
+      "portal_url": "https://rtionline.gov.in/",
+      "request_url": "https://rtionline.gov.in/",
+      "jurisdiction": "Government of India (central public authorities)",
+      "direct_api_submit": false
+    }
+  }
+}

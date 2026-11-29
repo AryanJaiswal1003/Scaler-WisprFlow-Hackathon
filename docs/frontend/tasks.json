@@ -1,0 +1,92 @@
+[
+  {
+    "task_id": "FE-001",
+    "title": "Citizen voice-simulation intake through one case",
+    "priority": "P0",
+    "status": "VERIFIED",
+    "acceptance_criteria": [
+      "Simulation creates a conversation and a voice session",
+      "Pothole and suspected leak stay distinct",
+      "Approval is version-bound",
+      "One case is created"
+    ],
+    "verification_evidence": [
+      "Browser session on 27 Nov 2026",
+      "POST /api/v1/cases 201 for draft b00b2f28-2941-4612-a920-858a9d001371",
+      "Case 4f305006-649e-42c1-a337-f9d5a695dc6f"
+    ]
+  },
+  {
+    "task_id": "FE-002",
+    "title": "Officer dependency, administrative response, and citizen dispute",
+    "priority": "P0",
+    "status": "VERIFIED",
+    "acceptance_criteria": [
+      "Blocked completion is rejected",
+      "Official response is stored unchanged",
+      "Missing evidence and physical resolution stay separate",
+      "Dispute persists"
+    ],
+    "verification_evidence": [
+      "POST task action 409 while BLOCKED_BY_DEPENDENCY",
+      "POST official-responses 200",
+      "POST dispute 200",
+      "Reload still showed the escalation draft"
+    ]
+  },
+  {
+    "task_id": "FE-003",
+    "title": "Versioned escalation export",
+    "priority": "P0",
+    "status": "VERIFIED",
+    "acceptance_criteria": [
+      "Create sends an idempotency key",
+      "Download stays unavailable until the current version is approved",
+      "Export does not claim delivery"
+    ],
+    "verification_evidence": [
+      "POST escalations 422 without a key, then 201",
+      "POST approve 200",
+      "GET export 200"
+    ]
+  },
+  {
+    "task_id": "FE-004",
+    "title": "Photograph upload and keyless assessment in the browser",
+    "priority": "P0",
+    "status": "VERIFIED",
+    "acceptance_criteria": [
+      "Upload uses the capability size and type limits",
+      "The image is fetched with the access token",
+      "Keyless mode does not invent a category"
+    ],
+    "verification_evidence": [
+      "Text report conversation 48ea6381-735d-4a37-be9c-806e6cc678cd",
+      "Synthetic 64x48 JPEG uploaded; draft version moved to 2",
+      "Job reached SUCCEEDED after process_next_image_job; UI showed classification unavailable, keyless, validation_only, low_resolution",
+      "Case c8a2831a-e542-4f4e-a4e2-66bb2ae446dc shows 12.9716, 77.5946 user_selected",
+      "Map rendered one marker; Redis was not running so the queued job was advanced by the same worker function"
+    ],
+    "blockers": []
+  },
+  {
+    "task_id": "FE-005",
+    "title": "Evidence-bearing case through dispute and three export formats",
+    "priority": "P0",
+    "status": "VERIFIED",
+    "acceptance_criteria": [
+      "A blocked task completion is rejected",
+      "An official response without work evidence does not claim physical resolution",
+      "The citizen dispute remains in the timeline",
+      "Approved text, JSON, and PDF exports succeed and are not described as sent"
+    ],
+    "verification_evidence": [
+      "Case c8a2831a-e542-4f4e-a4e2-66bb2ae446dc on 27 Nov 2026",
+      "POST /tasks/fd21dc15-b711-4e43-938e-c22da3b77a51/actions 409 while BLOCKED_BY_DEPENDENCY",
+      "POST official-responses 200; UI showed evidence missing and the road task still open",
+      "POST dispute 200; timeline kept the citizen sentence",
+      "Escalation 7303d8d6-3c26-4618-9515-f092722ebbe2 created 201, approved 200",
+      "GET export, export.json, and export.pdf each 200; reload showed EXPORT_PREPARED and not sent"
+    ]
+  }
+]

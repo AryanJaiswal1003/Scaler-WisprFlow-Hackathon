@@ -1,0 +1,153 @@
+{
+  "ruleset_id": "bengaluru-civic-knowledge-pilot",
+  "version": "2026.11.29-rc1",
+  "mode": "source_backed_rules",
+  "jurisdiction": "Bengaluru pilot area",
+  "jurisdiction_verified": false,
+  "source": "Official-source civic responsibility seed for NagarSuno RC1. Category responsibility is sourced; exact road/ward/asset ownership still requires authoritative boundary data or manual review.",
+  "sources": [
+    {
+      "id": "bbmp-home-departments-1533",
+      "title": "BBMP home page: departments and helpline",
+      "publisher": "Bruhat Bengaluru Mahanagara Palike",
+      "url": "https://bbmp.gov.in/home",
+      "accessed_on": "2026-11-29",
+      "evidence": "The official page lists Road Infrastructure, Storm Water Drain and Solid Waste Management departments and publishes 080-22660000 / Toll Free 1533 for grievances."
+    },
+    {
+      "id": "bbmp-contact-zones",
+      "title": "BBMP contact page: zonal offices",
+      "publisher": "Bruhat Bengaluru Mahanagara Palike",
+      "url": "https://site.bbmp.gov.in/contact.html",
+      "accessed_on": "2026-11-29",
+      "evidence": "The official contact page lists BBMP head office and zonal office contacts. Fetch was intermittent, so routing uses it only as a contact provenance source."
+    },
+    {
+      "id": "bwssb-complaint-lodging",
+      "title": "BWSSB complaint lodging",
+      "publisher": "Bangalore Water Supply and Sewerage Board",
+      "url": "https://www.bwssb.gov.in/com_content?info_for=164&page=33",
+      "accessed_on": "2026-11-29",
+      "evidence": "The official page identifies complaint lodging and publishes BWSSB 24x7 helpline 1916."
+    },
+    {
+      "id": "bwssb-crm-complaint-form",
+      "title": "BWSSB CRM complaint form",
+      "publisher": "Bangalore Water Supply and Sewerage Board",
+      "url": "https://cms.bwssb.gov.in/module/complain/new_complaint",
+      "accessed_on": "2026-11-29",
+      "evidence": "The official CRM form accepts complaint categories including Sewerage, Water, Others and Waste Water Management."
+    },
+    {
+      "id": "bescom-contact-1912",
+      "title": "BESCOM contact page",
+      "publisher": "Bengaluru Electricity Supply Company Limited",
+      "url": "https://bescom.karnataka.gov.in/301/Contact%20Us/en",
+      "accessed_on": "2026-11-29",
+      "evidence": "The official page publishes BESCOM 24x7 helpline 1912 and online complaint registration."
+    },
+    {
+      "id": "bswml-register-complaint",
+      "title": "Bengaluru Solid Waste Management Limited register complaint page",
+      "publisher": "Bengaluru Solid Waste Management Limited",
+      "url": "https://bswml.karnataka.gov.in/174/register-complaint/en",
+      "accessed_on": "2026-11-29",
+      "evidence": "The official page publishes 1533 as toll-free number and WhatsApp chatbot 9448197197 for solid waste complaints."
+    },
+    {
+      "id": "bbmp-swm-bylaws-2020",
+      "title": "BBMP Solid Waste Management Bye-laws",
+      "publisher": "Urban Development Department, Government of Karnataka / BBMP",
+      "url": "https://udd.karnataka.gov.in/uploads/media_to_upload1741774526.pdf",
+      "accessed_on": "2026-11-29",
+      "evidence": "The official bye-laws apply within BBMP jurisdiction and define solid-waste collection, transportation, processing and disposal responsibilities."
+    }
+  ],
+  "rules": [
+    {
+      "id": "bbmp-road-defect",
+      "key": "road",
+      "categories": ["pothole", "road_damage"],
+      "agency": "BBMP Road Infrastructure / relevant Bengaluru city corporation road authority",
+      "action": "Inspect the reported road defect and determine whether the road authority can repair it or transfer it to the owning infrastructure agency.",
+      "reason": "The official BBMP department listing includes Road Infrastructure and the city helpline for civic grievances. Exact asset ownership must still be confirmed for the reported location.",
+      "source_ids": ["bbmp-home-departments-1533", "bbmp-contact-zones"],
+      "official_channels": ["1533", "080-22660000"],
+      "uncertainty": "Road ownership can differ across BBMP/GBA corporations, state agencies, utility cuts, metro works, highways and private layouts. Confirm ward/asset ownership before external submission.",
+      "simulated": false
+    },
+    {
+      "id": "bwssb-water-sewer-review",
+      "key": "water",
+      "categories": ["pothole", "water_leak", "sewage"],
+      "agency": "BWSSB water/sewerage service division",
+      "action": "Review whether the complaint involves water supply, sewerage or wastewater infrastructure before permanent surface restoration.",
+      "reason": "BWSSB official channels accept water, sewerage and wastewater complaints. For road damage with suspected utility involvement, this task is a review gate, not a finding of cause.",
+      "source_ids": ["bwssb-complaint-lodging", "bwssb-crm-complaint-form"],
+      "official_channels": ["1916", "BWSSB CRM complaint form"],
+      "uncertainty": "NagarSuno does not yet know the precise underground asset owner at the complaint point. Treat this as a source-backed review candidate when utility involvement is possible.",
+      "simulated": false
+    },
+    {
+      "id": "bbmp-stormwater",
+      "key": "drainage",
+      "categories": ["drainage", "waterlogging"],
+      "agency": "BBMP Storm Water Drain / relevant Bengaluru city corporation",
+      "action": "Inspect storm-water drain, rainwater flow or waterlogging conditions and coordinate with BWSSB if sewage or wastewater is present.",
+      "reason": "The official BBMP department listing includes Storm Water Drain and provides civic grievance channels.",
+      "source_ids": ["bbmp-home-departments-1533"],
+      "official_channels": ["1533", "080-22660000"],
+      "uncertainty": "Citizen descriptions may not distinguish storm water, sewer overflow and pipeline leakage. Escalate ambiguous drainage reports for officer review.",
+      "simulated": false
+    },
+    {
+      "id": "bswml-solid-waste",
+      "key": "waste",
+      "categories": ["garbage"],
+      "agency": "Bengaluru Solid Waste Management Limited / BBMP Solid Waste Management",
+      "action": "Inspect missed collection, dumping, black spot or public solid-waste complaint and route to ward/service provider as applicable.",
+      "reason": "Official BSWML and BBMP SWM sources publish complaint channels and describe solid-waste collection, transportation, processing and disposal.",
+      "source_ids": ["bswml-register-complaint", "bbmp-swm-bylaws-2020", "bbmp-home-departments-1533"],
+      "official_channels": ["1533", "9448197197"],
+      "uncertainty": "Bulk waste, construction debris and private-premise waste may require different enforcement or generator responsibility checks.",
+      "simulated": false
+    },
+    {
+      "id": "bbmp-streetlight",
+      "key": "light",
+      "categories": ["streetlight"],
+      "agency": "BBMP / Bengaluru city corporation streetlight maintenance desk",
+      "action": "Inspect reported streetlight failure and identify whether maintenance or electrical-network coordination is required.",
+      "reason": "BBMP provides civic grievance channels and BESCOM provides electricity-network complaint channels. Streetlight ownership must be confirmed before external submission.",
+      "source_ids": ["bbmp-home-departments-1533", "bescom-contact-1912"],
+      "official_channels": ["1533", "1912 for electrical-network hazard only"],
+      "uncertainty": "A broken light fixture and an electrical-network hazard are different responsibilities. Use BESCOM only for supply, pole, transformer, live-wire or network danger.",
+      "simulated": false
+    }
+  ],
+  "dependencies": [
+    {
+      "task": "road",
+      "prerequisite": "water",
+      "reason": "If the selected rule set produces both a utility-review task and a road-restoration task, permanent road restoration should wait for utility review while urgent safety actions can proceed."
+    }
+  ],
+  "fallback": {
+    "id": "bengaluru-manual-review",
+    "key": "review",
+    "categories": [],
+    "agency": "Authorized civic triage officer",
+    "action": "Review jurisdiction, location, category and required department before routing or external submission.",
+    "reason": "No source-backed rule matched the selected category, or the known sources do not establish responsibility for this condition.",
+    "source_ids": [],
+    "official_channels": [],
+    "uncertainty": "Manual review is required because NagarSuno must not invent department responsibility.",
+    "simulated": false
+  },
+  "limitations": [
+    "This RC1 seed is source-backed for broad department responsibility only; it does not contain authoritative ward polygons, road-centerline ownership, utility asset maps or service-level commitments.",
+    "Every route remains review-required before external submission because exact jurisdiction and infrastructure ownership are not yet verified.",
+    "Non-official explainers and news articles were used only to discover official sources and were not encoded as authority.",
+    "The application must request clarification or officer review when category, location, infrastructure ownership or agency responsibility is ambiguous."
+  ]
+}

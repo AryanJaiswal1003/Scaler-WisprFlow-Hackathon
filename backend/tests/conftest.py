@@ -1,0 +1,46 @@
+"""Windows sandbox workaround.
+
+The local sandbox denies file operations on ``\\\\?\\``-prefixed
+(extended-length) paths — pytest's basetemp ``resolve()`` produces exactly that
+prefix — and denies access to directories created with a restrictive mode
+(pytest creates tmp dirs with ``mode=0o700``). Patch the affected ``os``
+functions to normalize the prefix and drop the mode argument. This weakens
+normal filesystem semantics, so it is disabled unless explicitly requested on
+Windows with NAGARSUNO_TMP_SHIM=1.
+"""
+
+import functools
+import os
+import sys
+
+
+def _normalize(path):
+    if isinstance(path, str) and path.startswith("\\\\?\\"):
+        return path[4:]
+    return path
+
+
+def _patch(name, drop_mode=False):
+    original = getattr(os, name)
+
+    @functools.wraps(original)
+    def wrapper(*args, **kwargs):
+        if drop_mode:
+            args = [args[0]] + list(args[2:]) if len(args) > 1 else list(args)
+            kwargs.pop("mode", None)
+            args = tuple(args)
+        if args:
+            args = (_normalize(args[0]),) + tuple(args[1:])
+        return original(*args, **kwargs)
+
+    setattr(os, name, wrapper)
+
+
+if sys.platform == "win32" and os.environ.get("NAGARSUNO_TMP_SHIM") == "1":
+    for _name in [
+        "mkdir", "rmdir", "scandir", "listdir", "remove", "unlink", "stat",
+        "lstat", "chmod", "rename", "replace", "walk", "readlink", "symlink", "link",
+    ]:
+        if hasattr(os, _name):
+            _patch(_name, drop_mode=(_name == "mkdir"))
+    print("SHIM ACTIVE", file=sys.stderr)

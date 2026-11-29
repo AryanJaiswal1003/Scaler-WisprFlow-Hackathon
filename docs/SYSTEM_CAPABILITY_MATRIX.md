@@ -1,0 +1,30 @@
+# NagarSuno System Capability Matrix
+
+Status labels: `implemented_verified`, `implemented_unverified`, `partial`, `mocked`, `configuration_only`, `broken`, `missing`.
+
+| Capability | Frontend surface | Backend/API evidence | Service/data source | Auth | Status | Test/live evidence | Known limitation |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Citizen conversational intake | `apps/web/src/features/report/ReportPage.tsx`, `Home.tsx` | `/api/v1/conversations`, `/api/v1/conversations/{id}/messages`, `/complaint-drafts` | Application DB, LangGraph clarification checkpoints | Citizen JWT and `CONVERSATION_STORAGE` consent | implemented_verified | `composer-accessibility.spec.ts`, `principal-journey.spec.ts`, backend intake tests | Current intake is deterministic validation/routing, not general live LLM reasoning. |
+| Draft approval and submission | `ReportPage.tsx` | `/complaint-drafts/{id}/approval-workflows`, `/api/v1/cases` | DB drafts/cases/tasks, approval graph checkpoints | Case owner | implemented_verified | Principal journey and contract tests | Clarification and approval graphs are separate workflows. |
+| Citizen case tracking | `CasePage.tsx`, `Home.tsx`, `Notifications` | `/api/v1/cases`, `/timeline`, `/resolution`, `/feedback`, `/dispute` | Stored case dimensions, events, assessments, notifications | Owner/officer/admin object permissions | implemented_verified | Focused browser suite and backend lifecycle tests | SSE is an invalidation/replay aid, not a complete ordered event bus. |
+| Officer responsibility desk | `OfficerPage.tsx`, officer `CasePage.tsx` | `/officer/tasks`, `/tasks/{id}/acknowledge`, `/complete`, `/agency`, `/official-responses` | DB tasks, assignments, official responses, task evidence | Officer/admin role plus assignment checks | implemented_verified | `officer-responsibility.spec.ts`, task tests | Production concurrency still depends on unverified PostgreSQL/deployment setup. |
+| Dependency graph | `DependencyView.tsx` | `CaseDetail.tasks`, `routing_snapshot.dependencies` | Versioned routing rules and persisted case tasks | Same as case read | implemented_verified | Browser flows and backend routing/dependency tests | Routing is simulated and jurisdiction-unverified. |
+| Map and public issue feed | `MapPage.tsx` | `/system/capabilities`, `/cases`, `/issues/geojson` | Stored exact owner points and coarse public GeoJSON | Citizen JWT; public summaries still require auth | implemented_verified | Principal journey and issue privacy tests | Map tile provider is frontend-configured; Docker/network behavior unverified. |
+| Role-scoped analytics | `AnalyticsPanel.tsx` | `/analytics/overview`, `/categories`, `/dependencies`, `/recurrence`, `/neglect` | Stored cases, tasks, evidence, escalations, confirmed links | Role-scoped JWT | implemented_verified | `analytics-overview.spec.ts`, `test_analytics.py` | No inferred neglect score, jurisdiction finding, or recurrence inference. |
+| Voice simulation | `ReportPage.tsx`, `dictation.ts` | `/voice/sessions`, `/voice/demo-scenarios`, `/voice/capabilities` | Simulated transcript sessions in DB | Citizen JWT plus storage consent | implemented_verified | Voice simulation tests and composer browser tests | Simulation does not process microphone audio. |
+| Live speech providers | `dictation.ts`, voice session paths | `/voice/transcribe`, `/voice/sessions/{id}/audio-turns`, Wispr/Deepgram adapters | Deepgram REST, Wispr Flow REST when keys exist | Microphone and external speech consents | partial | Adapter/unit coverage; Deepgram browser tests guarded/skipped in latest run | No WebSocket streaming or TTS; live Wispr credentials unverified. |
+| Image evidence and analysis | `ReportPage.tsx`, `CasePage.tsx` | `/evidence`, `/evidence/{id}/analysis-jobs`, `/jobs/{id}` | DB blob default, optional S3, keyless/Gemini vision providers | Owner/readable case plus evidence consent; Gemini needs explicit external consent | partial | Upload/browser coverage, vision tests with mocked provider | Live Gemini/S3/worker not verified; keyless path does not classify. |
+| Escalation and RTI handoff | `CasePage.tsx`, `RtiAgentPanel.tsx` | `/escalations`, `/export.*`, `/cases/{id}/rti/*`, `/api/v1/agui/rti` | DB dossiers, PDF renderer, official RTI portal URL, Copilot runtime | Owner and explicit handoff consent | partial | Escalation/RTI backend and browser tests | No authorized external submission connector; RTI AG-UI state is local runtime state. |
+| Memory and data export | `PrivacyPage.tsx`, `DataPage.tsx`, `AccountPages.tsx` | `/users/me/consents`, `/memory`, `/data-export` | DB consents, optional memory, live paginated export views | Owner JWT and consent gates | implemented_verified | Data export/account/intake tests | Export is not a complete archive; memory is not used by a live LLM. |
+| Security and permissions | All protected surfaces | Auth/session routes, object-level dependency checks in API | JWT, refresh sessions, role/object checks | Role and object-scoped | implemented_verified | Security boundary and many 403/404 tests | Needs broader adversarial prompt/tool-injection and deployment security review. |
+| Infrastructure and deployment | README, deployment docs, Compose files | Dockerfiles, `docker-compose.yml`, Alembic, Celery worker | SQLite default, Postgres/PostGIS, Redis/Valkey, MinIO/S3 | Environment configured | partial | Native deterministic tests pass; Compose static config present | Docker/Compose runtime unavailable in this environment; live infra not verified. |
+
+## Priority Remediation From Matrix
+
+P1 items feasible in the current environment:
+
+- Add honest frontend error states where queries currently fail silently.
+- Remove or clearly label visual-only analytics controls.
+- Move the map tile style out of hardcoded component logic when backend capabilities can carry it.
+- Add focused dependency/public-map failure tests after the UI behavior is explicit.
+- Keep live-provider and Docker claims marked unverified until credentials/runtime are available.

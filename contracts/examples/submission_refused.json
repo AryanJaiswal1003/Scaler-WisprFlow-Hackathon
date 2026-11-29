@@ -1,0 +1,4 @@
+{
+  "code": "SUBMISSION_REFUSED",
+  "detail": "Escalation cannot be sent. No authorised destination is configured."
+}
