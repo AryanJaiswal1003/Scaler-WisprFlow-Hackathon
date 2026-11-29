@@ -41,6 +41,26 @@ def wispr_flow_languages() -> list[str] | None:
     return [item.strip() for item in value.split(",") if item.strip()]
 
 
+SPEAKER_LANGUAGES = {"en", "hi", "kn"}
+
+
+def expected_languages(language: str | None) -> list[str] | None:
+    """The languages to tell Wispr Flow to expect for one recording.
+
+    The report's own language comes first; Hindi and Kannada speakers often mix
+    in English words, so English is allowed too. Without a known language the
+    WISPR_FLOW_LANGUAGES setting applies.
+    """
+    if language in SPEAKER_LANGUAGES:
+        return ["en"] if language == "en" else [language, "en"]
+    return wispr_flow_languages()
+
+
+def is_wav(audio: bytes) -> bool:
+    """Wispr Flow accepts only WAV audio (16 kHz, base64 encoded)."""
+    return len(audio) >= 12 and audio[:4] == b"RIFF" and audio[8:12] == b"WAVE"
+
+
 def bearer(value: str) -> str:
     value = value.strip()
     return value if value.lower().startswith("bearer ") else f"Bearer {value}"
@@ -70,7 +90,7 @@ def generate_client_token(client_id: str) -> str:
     return token.strip()
 
 
-def transcribe_audio(audio: bytes, *, user_id: str, conversation_id: str | None = None) -> WisprFlowTranscript:
+def transcribe_audio(audio: bytes, *, user_id: str, conversation_id: str | None = None, language: str | None = None) -> WisprFlowTranscript:
     client_id = f"nagarsuno:{user_id}"
     token = generate_client_token(client_id)
     context: dict[str, object] = {
@@ -84,7 +104,7 @@ def transcribe_audio(audio: bytes, *, user_id: str, conversation_id: str | None 
         "audio": base64.b64encode(audio).decode("ascii"),
         "context": context,
     }
-    languages = wispr_flow_languages()
+    languages = expected_languages(language)
     if languages:
         payload["language"] = languages
     try:

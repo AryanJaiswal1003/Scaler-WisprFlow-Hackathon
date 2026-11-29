@@ -55,6 +55,58 @@ export function browserRecognitionSupported() {
   return browserSpeechUsable({ hasApi: recognitionConstructor() !== null, failed: browserSpeechFailed })
 }
 
+/** Sample rate Wispr Flow expects; also fine for Deepgram. */
+const UPLOAD_RATE = 16_000
+
+/** Mono 16-bit PCM WAV from samples in -1..1. */
+export function encodeWav(samples: Float32Array, sampleRate: number): Blob {
+  const buffer = new ArrayBuffer(44 + samples.length * 2)
+  const view = new DataView(buffer)
+  const ascii = (offset: number, text: string) => { for (let index = 0; index < text.length; index += 1) view.setUint8(offset + index, text.charCodeAt(index)) }
+  ascii(0, "RIFF")
+  view.setUint32(4, 36 + samples.length * 2, true)
+  ascii(8, "WAVE")
+  ascii(12, "fmt ")
+  view.setUint32(16, 16, true)
+  view.setUint16(20, 1, true)
+  view.setUint16(22, 1, true)
+  view.setUint32(24, sampleRate, true)
+  view.setUint32(28, sampleRate * 2, true)
+  view.setUint16(32, 2, true)
+  view.setUint16(34, 16, true)
+  ascii(36, "data")
+  view.setUint32(40, samples.length * 2, true)
+  samples.forEach((sample, index) => {
+    const clamped = Math.max(-1, Math.min(1, sample))
+    view.setInt16(44 + index * 2, clamped < 0 ? clamped * 0x8000 : clamped * 0x7fff, true)
+  })
+  return new Blob([buffer], { type: "audio/wav" })
+}
+
+/**
+ * Browsers record WebM or MP4; Wispr Flow accepts only 16 kHz WAV. Decode the
+ * recording and resample it to mono 16 kHz. Returns the original when the
+ * browser cannot decode it.
+ */
+export async function toUploadWav(recording: Blob): Promise<Blob> {
+  if (typeof OfflineAudioContext === "undefined" || typeof AudioContext === "undefined") return recording
+  const context = new AudioContext()
+  try {
+    const decoded = await context.decodeAudioData(await recording.arrayBuffer())
+    const offline = new OfflineAudioContext(1, Math.max(1, Math.ceil(decoded.duration * UPLOAD_RATE)), UPLOAD_RATE)
+    const source = offline.createBufferSource()
+    source.buffer = decoded
+    source.connect(offline.destination)
+    source.start()
+    const rendered = await offline.startRendering()
+    return encodeWav(rendered.getChannelData(0), UPLOAD_RATE)
+  } catch {
+    return recording
+  } finally {
+    void context.close().catch(() => undefined)
+  }
+}
+
 type VoiceInputOptions = {
   serverAvailable: boolean
   language?: string
@@ -178,12 +230,16 @@ export function useVoiceInput({ serverAvailable, language, beforeStart, onFinal,
       stream.getTracks().forEach((track) => track.stop())
       recorderRef.current = null
       setListening(false)
-      const blob = new Blob(chunks, { type: recorder.mimeType || "audio/webm" })
-      if (blob.size === 0) return
-      const body = new FormData()
-      body.set("audio", blob, `dictation.${blob.type.includes("webm") ? "webm" : "wav"}`)
+      const recording = new Blob(chunks, { type: recorder.mimeType || "audio/webm" })
+      if (recording.size === 0) return
       setTranscribing(true)
-      void api<{ transcript: string }>("/api/v1/voice/transcribe", { method: "POST", body })
+      void toUploadWav(recording)
+        .then((blob) => {
+          const body = new FormData()
+          body.set("audio", blob, `dictation.${blob.type === "audio/wav" ? "wav" : blob.type.includes("mp4") ? "mp4" : "webm"}`)
+          body.set("language", (language ?? "en").split("-")[0])
+          return api<{ transcript: string }>("/api/v1/voice/transcribe", { method: "POST", body })
+        })
         .then((result) => {
           const text = result.transcript.trim()
           if (!text) return
@@ -214,7 +270,7 @@ export function useVoiceInput({ serverAvailable, language, beforeStart, onFinal,
       meterRef.current = { context, interval }
       arm(spoke)
     }
-  }, [arm, clearTimers, finish, messages.failed, messages.unavailable, silenceMs])
+  }, [arm, clearTimers, finish, language, messages.failed, messages.unavailable, silenceMs])
 
   const stop = stopNow
 

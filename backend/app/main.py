@@ -41,7 +41,7 @@ from .object_store import StorageUnavailable
 from .storage_service import activate_object, asset_descriptor, read_descriptor, schedule_deletion, stage_object, storage_mode
 from .vision_provider import GeminiVision, VisionUnavailable, gemini_configured
 from .deepgram_provider import DeepgramUnavailable, deepgram_configured, deepgram_model, transcribe_audio, voice_audio_max_bytes
-from .wispr_flow_provider import WisprFlowUnavailable, transcribe_audio as transcribe_wispr_audio, wispr_flow_configured
+from .wispr_flow_provider import WisprFlowUnavailable, is_wav, transcribe_audio as transcribe_wispr_audio, wispr_flow_configured
 from .embeddings import azure_openai_configured, azure_openai_deployment, azure_vision_configured, azure_vision_model
 from .semantic import related_with_semantics
 from .submission_provider import ExternalSubmissionUnavailable, external_submission_capabilities, external_submission_configured, submit_escalation_payload
@@ -581,7 +581,7 @@ def voice_demo_scenarios():
     return {"mode": "simulation", "audio_processed": False, "scenarios": [{"id": "pothole-and-leak", "label": "Pothole and suspected water leak", "turns": ["pothole", "There is a pothole and a suspected leaking water pipeline.", "Near the demonstration market in Bengaluru"]}]}
 
 @app.post("/api/v1/voice/transcribe")
-def transcribe_voice(provider: Literal["deepgram", "wispr_flow"] | None = Form(default=None), audio: UploadFile = File(...), user: User = Depends(identity), db: Session = Depends(session)):
+def transcribe_voice(provider: Literal["deepgram", "wispr_flow"] | None = Form(default=None), language: Literal["en", "hi", "kn"] | None = Form(default=None), audio: UploadFile = File(...), user: User = Depends(identity), db: Session = Depends(session)):
     audio_bytes = audio.file.read(voice_audio_max_bytes() + 1)
     if not audio_bytes: raise HTTPException(422, "Audio is required")
     if len(audio_bytes) > voice_audio_max_bytes(): raise HTTPException(413, "Audio is too large")
@@ -591,9 +591,12 @@ def transcribe_voice(provider: Literal["deepgram", "wispr_flow"] | None = Form(d
     if selected_provider not in {"deepgram", "wispr_flow"}: raise HTTPException(503, "No speech provider configured")
     require_consent(user.id, "MICROPHONE_PROCESSING", db)
     require_consent(user.id, "EXTERNAL_SPEECH_PROCESSING", db)
+    if language is None:
+        prefs = db.get(UserPreferences, user.id)
+        language = prefs.language if prefs else None
     db.close()
     try:
-        transcript_text, speech = transcribe_provider_audio(selected_provider, audio_bytes, audio.content_type, user)
+        transcript_text, speech = transcribe_provider_audio(selected_provider, audio_bytes, audio.content_type, user, language=language)
     except (DeepgramUnavailable, WisprFlowUnavailable) as exc:
         raise HTTPException(503, "Voice transcription is temporarily unavailable") from exc
     return {"mode": selected_provider, "audio_processed": True, "transcript": transcript_text, "speech": speech, "raw_audio_retained": False}
@@ -1063,12 +1066,13 @@ def own_voice_session(session_id: str, user: User, db: Session, lock: bool = Fal
     if not voice: raise HTTPException(404, "Voice session not found")
     return voice
 
-def transcribe_provider_audio(provider: str, audio: bytes, content_type: str | None, user: User, conversation_id: str | None = None) -> tuple[str, dict]:
+def transcribe_provider_audio(provider: str, audio: bytes, content_type: str | None, user: User, conversation_id: str | None = None, language: str | None = None) -> tuple[str, dict]:
     if provider == "deepgram":
         transcript = transcribe_audio(audio, content_type)
         return transcript.transcript, {"provider": "deepgram", "model": transcript.model, "confidence": transcript.confidence, "request_id": transcript.request_id}
     if provider == "wispr_flow":
-        transcript = transcribe_wispr_audio(audio, user_id=user.id, conversation_id=conversation_id)
+        if not is_wav(audio): raise HTTPException(415, "Wispr Flow needs WAV audio")
+        transcript = transcribe_wispr_audio(audio, user_id=user.id, conversation_id=conversation_id, language=language)
         return transcript.transcript, {"provider": "wispr_flow", "model": transcript.model, "request_id": transcript.request_id, "detected_language": transcript.detected_language, "total_time_ms": transcript.total_time_ms}
     raise HTTPException(409, "This voice session does not process audio")
 
@@ -1140,10 +1144,11 @@ def provider_audio_turn(session_id: str, turn_id: UUID = Form(...), expected_rev
         return with_live_intake_context(existing.result, user, db)
     if conversation.state.get("_workflow_revision", 0) != expected_revision:
         raise HTTPException(409, "Conversation changed; reload before answering")
+    spoken_language = conversation.language
 
     db.rollback()
     try:
-        transcript_text, speech = transcribe_provider_audio(provider_mode, audio_bytes, audio.content_type, user, conversation_id)
+        transcript_text, speech = transcribe_provider_audio(provider_mode, audio_bytes, audio.content_type, user, conversation_id, language=spoken_language)
     except (DeepgramUnavailable, WisprFlowUnavailable) as exc:
         raise HTTPException(503, "Voice transcription is temporarily unavailable") from exc
 
@@ -1182,10 +1187,12 @@ def provider_transcription(session_id: str, audio: UploadFile = File(...), user:
     if voice.status != "CONNECTED" or voice.expires_at <= int(time.time()): raise HTTPException(409, "Voice session is closed or expired")
     conversation_id = voice.conversation_id
     provider_mode = voice.mode
-    require_active_conversation(own_conversation(conversation_id, user, db))
+    conversation = own_conversation(conversation_id, user, db)
+    require_active_conversation(conversation)
+    spoken_language = conversation.language
     db.close()
     try:
-        transcript_text, speech = transcribe_provider_audio(provider_mode, audio_bytes, audio.content_type, user, conversation_id)
+        transcript_text, speech = transcribe_provider_audio(provider_mode, audio_bytes, audio.content_type, user, conversation_id, language=spoken_language)
     except (DeepgramUnavailable, WisprFlowUnavailable) as exc:
         raise HTTPException(503, "Voice transcription is temporarily unavailable") from exc
     return {"mode": provider_mode, "audio_processed": True, "transcript": transcript_text, "speech": speech}

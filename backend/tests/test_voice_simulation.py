@@ -93,8 +93,8 @@ def test_wispr_flow_audio_turn_uses_real_voice_provider_contract(client, monkeyp
     monkeypatch.delenv("DEEPGRAM_API_KEY", raising=False)
     monkeypatch.setenv("WISPR_FLOW_API_KEY", "test-flow-key")
     calls = []
-    def fake_transcribe(audio, *, user_id, conversation_id=None):
-        calls.append((audio, user_id, conversation_id))
+    def fake_transcribe(audio, *, user_id, conversation_id=None, language=None):
+        calls.append((audio, user_id, conversation_id, language))
         return WisprFlowTranscript(transcript="pothole", request_id="flow-request", detected_language="en", total_time_ms=432, model="wispr_flow_client_api")
     monkeypatch.setattr(main, "transcribe_wispr_audio", fake_transcribe)
 
@@ -107,23 +107,24 @@ def test_wispr_flow_audio_turn_uses_real_voice_provider_contract(client, monkeyp
     assert client.get("/api/v1/voice/capabilities").json()["live_voice"]["provider"] == "wispr_flow"
     assert client.get("/api/v1/voice/capabilities").json()["providers"]["wispr_flow"]["available"] is True
     session_id = start.json()["id"]
-    dictated = client.post(f"/api/v1/voice/sessions/{session_id}/transcriptions", headers=owner, files={"audio": ("dictation.wav", b"dictation audio", "audio/wav")})
+    dictated = client.post(f"/api/v1/voice/sessions/{session_id}/transcriptions", headers=owner, files={"audio": ("dictation.wav", WAV_HEADER + b"dictation audio", "audio/wav")})
     assert dictated.status_code == 200
     assert dictated.json()["speech"] == {"provider": "wispr_flow", "model": "wispr_flow_client_api", "request_id": "flow-request", "detected_language": "en", "total_time_ms": 432}
 
     turn_id = str(uuid4())
     data = {"turn_id": turn_id, "expected_revision": "0"}
-    first = client.post(f"/api/v1/voice/sessions/{session_id}/audio-turns", headers=owner, files={"audio": ("turn.wav", b"synthetic audio", "audio/wav")}, data=data)
+    first = client.post(f"/api/v1/voice/sessions/{session_id}/audio-turns", headers=owner, files={"audio": ("turn.wav", WAV_HEADER + b"synthetic audio", "audio/wav")}, data=data)
     assert first.status_code == 200
     body = first.json()
     assert body["mode"] == "wispr_flow" and body["audio_processed"] is True
     assert body["transcript"] == "pothole"
     assert body["speech"]["provider"] == "wispr_flow"
     assert body["state"]["pending"] == "description"
-    assert [call[0] for call in calls] == [b"dictation audio", b"synthetic audio"]
+    assert [call[0] for call in calls] == [WAV_HEADER + b"dictation audio", WAV_HEADER + b"synthetic audio"]
     assert [call[2] for call in calls] == [conversation_id, conversation_id]
+    assert [call[3] for call in calls] == ["en", "en"]
     assert all(call[1] for call in calls)
-    replay = client.post(f"/api/v1/voice/sessions/{session_id}/audio-turns", headers=owner, files={"audio": ("turn.wav", b"synthetic audio", "audio/wav")}, data=data)
+    replay = client.post(f"/api/v1/voice/sessions/{session_id}/audio-turns", headers=owner, files={"audio": ("turn.wav", WAV_HEADER + b"synthetic audio", "audio/wav")}, data=data)
     assert replay.json() == body and len(calls) == 2
 
 def test_generic_voice_transcribe_is_consent_gated_and_does_not_mutate_intake(client, monkeypatch):
@@ -255,3 +256,62 @@ def test_legacy_voice_turn_replay_uses_recorded_transcript(client):
         db.commit()
     assert client.post(url, headers=owner, json={**body, "expected_revision": 1}).json() == first.json()
     assert client.post(url, headers=owner, json={**body, "transcript": "garbage"}).status_code == 409
+
+WAV_HEADER = b"RIFF\x24\x00\x00\x00WAVEfmt "
+
+def test_wispr_flow_is_told_the_speaker_language(monkeypatch):
+    import app.wispr_flow_provider as provider
+
+    monkeypatch.setenv("WISPR_FLOW_API_KEY", "fl-test")
+    monkeypatch.setenv("WISPR_FLOW_LANGUAGES", "en")
+    sent = []
+
+    class FakeResponse:
+        def __init__(self, payload):
+            self.payload = payload
+        def raise_for_status(self):
+            return None
+        def json(self):
+            return self.payload
+
+    def fake_post(url, *, headers, json, timeout):
+        if url.endswith("/generate_access_token"):
+            return FakeResponse({"access_token": "client-token"})
+        sent.append(json["language"])
+        return FakeResponse({"id": "r", "text": "कचरा"})
+
+    monkeypatch.setattr(provider.httpx, "post", fake_post)
+    for language in ("hi", "kn", "en", None):
+        provider.transcribe_audio(WAV_HEADER, user_id="u", language=language)
+    # Hindi and Kannada speakers often mix in English words.
+    assert sent == [["hi", "en"], ["kn", "en"], ["en"], ["en"]]
+
+def test_wispr_flow_rejects_audio_that_is_not_wav(monkeypatch):
+    import app.wispr_flow_provider as provider
+
+    assert provider.is_wav(WAV_HEADER + b"data")
+    assert not provider.is_wav(b"\x1aE\xdf\xa3webm")
+    assert not provider.is_wav(b"")
+
+def test_transcribe_passes_language_and_refuses_non_wav_for_wispr(client, monkeypatch):
+    from app.wispr_flow_provider import WisprFlowTranscript
+    import app.main as main
+
+    monkeypatch.delenv("DEEPGRAM_API_KEY", raising=False)
+    monkeypatch.delenv("VOICE_TRANSCRIPTION_PROVIDER", raising=False)
+    monkeypatch.setenv("WISPR_FLOW_API_KEY", "test-flow-key")
+    languages = []
+    def fake_transcribe(audio, *, user_id, conversation_id=None, language=None):
+        languages.append(language)
+        return WisprFlowTranscript(transcript="गड्ढा", request_id="r", detected_language="hi", total_time_ms=10, model="wispr_flow_client_api")
+    monkeypatch.setattr(main, "transcribe_wispr_audio", fake_transcribe)
+
+    owner = auth(client, "wispr-language@example.com")
+    for purpose in ("MICROPHONE_PROCESSING", "EXTERNAL_SPEECH_PROCESSING"):
+        assert client.post("/api/v1/users/me/consents", headers=owner, json={"purpose": purpose, "granted": True, "policy_version": "v1"}).status_code == 201
+    heard = client.post("/api/v1/voice/transcribe", headers=owner, files={"audio": ("dictation.wav", WAV_HEADER + b"pcm", "audio/wav")}, data={"language": "hi"})
+    assert heard.status_code == 200 and heard.json()["transcript"] == "गड्ढा"
+    assert languages == ["hi"]
+    webm = client.post("/api/v1/voice/transcribe", headers=owner, files={"audio": ("dictation.webm", b"\x1aE\xdf\xa3webm", "audio/webm")}, data={"language": "hi"})
+    assert webm.status_code == 415
+    assert languages == ["hi"]

@@ -40,6 +40,14 @@ approval.
   recognition in en-IN, hi-IN or kn-IN. In Chrome that sends audio to Google, and the UI
   says so. Brave and some privacy browsers have no working speech service; the app detects
   the failure and asks people to use Chrome or type.
+- Wispr Flow: put `WISPR_FLOW_API_KEY=fl-...` in `backend/.env` (git-ignored; the API does
+  not read it by itself, so start uvicorn after `set -a; source .env; set +a`). If Deepgram is
+  also set, add `VOICE_TRANSCRIPTION_PROVIDER=wispr_flow`. Each recording is sent with the
+  report's language (`["hi", "en"]` for Hindi, `["kn", "en"]` for Kannada, `["en"]` for
+  English); `WISPR_FLOW_LANGUAGES` applies only when no language is known. Wispr Flow accepts
+  only 16 kHz WAV, so the browser converts its WebM/MP4 recording before upload, and the API
+  refuses other audio for Wispr Flow with 415. Hindi and Kannada are not named in Wispr Flow's
+  public docs ("100+ languages"), so check them with a real recording.
 - Speaking: the phone's own voice for the language. If the phone has none (common for
   Kannada) and `SARVAM_API_KEY` is set, the API reads the text with Sarvam
   (`POST /api/v1/voice/synthesize`, needs EXTERNAL_SPEECH_PROCESSING consent). Without
