@@ -52,7 +52,7 @@ from .rti import build_rti_application, build_rti_form, build_rti_packet, rti_ca
 from .rti_agent import rti_graph
 from .errors import CodedHTTPError, coded_http_error_handler
 from .http_guards import JSON_BODY_MAX_BYTES, MULTIPART_OVERHEAD_BYTES, BodyTooLarge, RequestGuardMiddleware, body_too_large_handler, unhandled_error_handler, validation_error_handler
-from .outbox import drain_notifications
+from .outbox import drain_notifications, enqueue_check_reminders
 from fastapi.exceptions import RequestValidationError
 from contextlib import asynccontextmanager
 import logging
@@ -70,6 +70,7 @@ def inline_outbox_enabled() -> bool:
 
 def drain_outbox_once() -> int:
     with SessionLocal() as db:
+        enqueue_check_reminders(db)
         return drain_notifications(db)
 
 async def inline_outbox_loop() -> None:

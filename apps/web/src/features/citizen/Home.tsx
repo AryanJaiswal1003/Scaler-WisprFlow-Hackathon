@@ -8,7 +8,7 @@ import { FluidTabs } from "@/components/watermelon/fluid-tabs"
 import { NotificationStack } from "@/components/watermelon/notification-list"
 import { cn } from "@/lib/utils"
 import { useAuth } from "../../auth"
-import { CategoryBadge, JourneyTracker, LoadingLine, VoiceComposer, When } from "../../components/civic"
+import { CategoryBadge, JourneyTracker, ListenButton, LoadingLine, VoiceComposer, When } from "../../components/civic"
 import { relativeTime } from "../report/human"
 import { Notice } from "../../components/ui"
 import type { Capabilities, CaseOverview, CaseSummary, ConversationSummary, Draft, NotificationItem, Policy } from "../../domain"
@@ -149,6 +149,7 @@ export function Home() {
             value={text}
             onChange={setText}
             onSubmit={() => void begin()}
+              onVoiceSubmit={(words) => void begin(words)}
             label={t("whatNeedsFixing")}
             placeholder={t("c_placeholder")}
             serverVoice={Boolean(capabilities.data?.voice.live_voice.available)}
@@ -267,6 +268,7 @@ export function Notifications({ caseBase = "/app/complaints" }: { caseBase?: str
               <span className={cn("grid size-11 place-items-center rounded-full", note.read_at ? "bg-secondary text-muted" : "bg-peach text-ember")} aria-hidden="true"><BellRing className="size-5" /></span>
               <div className="min-w-0">
                 <p className={cn("leading-snug", note.read_at ? "text-ink" : "font-semibold text-ink")}>{note.message}</p>
+                <ListenButton id={`note-${note.id}`} text={note.message} className="mt-2 w-fit" />
                 <p className="mt-1 text-sm text-muted">
                   <When value={note.created_at} />
                   {complaint ? <> · {complaint.description}</> : null}

@@ -59,8 +59,8 @@ test("citizen geotagged complaint survives review and lands on the map", async (
 
   const review = page.getByRole("region", { name: "Check your report" })
   await expect(review).toBeVisible({ timeout: 30_000 })
-  await expect(review.getByRole("textbox", { name: "Description" })).toHaveValue(description)
-  await expect(review.getByRole("textbox", { name: "Location" })).toHaveValue("Near the demonstration market in Bengaluru")
+  await expect(review.getByRole("textbox", { name: "What is wrong" })).toHaveValue(description)
+  await expect(review.getByRole("textbox", { name: "Name of the place" })).toHaveValue("Near the demonstration market in Bengaluru")
   await expect(review.getByText("Water leak", { exact: true })).toBeVisible()
 
   // The citizen corrects the inferred category.

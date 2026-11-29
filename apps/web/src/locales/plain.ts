@@ -10,7 +10,7 @@ const en = {
   c_hide: "Hide",
   c_heroEyebrow: "For every street and village",
   c_heroTitle: "Tell us what is broken. We help get it fixed.",
-  c_heroLead: "Speak or type in your own words. We find the right office and you can follow every step.",
+  c_heroLead: "Tap the button and say what is wrong, in your own words. Sahayak answers out loud. We find the right office, and you can follow every step.",
   c_startReport: "Report a problem",
   c_officerEntry: "I am an officer",
   c_howTitle: "How it works",
@@ -195,6 +195,13 @@ const en = {
   c_err_busy: "Too many tries at once. Please wait a minute, then try again.",
   c_err_server: "Something is wrong on our side. What you wrote is still here. Please try again in a few minutes.",
   c_err_check: "Please check what you wrote and try again.",
+  c_tapToSpeak: "Tap and speak",
+  c_tapWhenDone: "Tap when you finish",
+  c_listeningAuto: "Listening… I will send it when you stop talking.",
+  c_orType: "Or type it here",
+  c_voiceReplies: "Sahayak's voice",
+  c_on: "On",
+  c_off: "Off",
 }
 
 type Copy = typeof en
@@ -207,7 +214,7 @@ const hi: Copy = {
   c_hide: "छुपाएँ",
   c_heroEyebrow: "हर गली और हर गाँव के लिए",
   c_heroTitle: "बताइए क्या खराब है। हम उसे ठीक करवाने में मदद करेंगे।",
-  c_heroLead: "अपनी भाषा में बोलिए या लिखिए। हम सही दफ़्तर ढूँढते हैं और आप हर कदम देख सकते हैं।",
+  c_heroLead: "बटन दबाइए और अपनी भाषा में बताइए कि क्या खराब है। सहायक बोलकर जवाब देता है। हम सही दफ़्तर ढूँढते हैं और आप हर कदम देख सकते हैं।",
   c_startReport: "शिकायत करें",
   c_officerEntry: "मैं अधिकारी हूँ",
   c_howTitle: "यह कैसे काम करता है",
@@ -392,6 +399,13 @@ const hi: Copy = {
   c_err_busy: "एक साथ बहुत ज़्यादा कोशिशें हुईं। एक मिनट रुककर फिर कोशिश करें।",
   c_err_server: "हमारी तरफ़ कुछ गड़बड़ है। आपने जो लिखा वह यहीं है। कुछ मिनट बाद फिर कोशिश करें।",
   c_err_check: "कृपया जो लिखा है उसे देखें और फिर कोशिश करें।",
+  c_tapToSpeak: "दबाकर बोलें",
+  c_tapWhenDone: "बात पूरी होने पर दबाएँ",
+  c_listeningAuto: "सुन रहा हूँ… आप रुकेंगे तो मैं भेज दूँगा।",
+  c_orType: "या यहाँ लिखें",
+  c_voiceReplies: "सहायक की आवाज़",
+  c_on: "चालू",
+  c_off: "बंद",
 }
 
 const kn: Copy = {
@@ -402,7 +416,7 @@ const kn: Copy = {
   c_hide: "ಮರೆಮಾಡಿ",
   c_heroEyebrow: "ಪ್ರತಿ ಬೀದಿ ಮತ್ತು ಪ್ರತಿ ಹಳ್ಳಿಗಾಗಿ",
   c_heroTitle: "ಏನು ಹಾಳಾಗಿದೆ ಎಂದು ಹೇಳಿ. ಅದನ್ನು ಸರಿಪಡಿಸಲು ನಾವು ಸಹಾಯ ಮಾಡುತ್ತೇವೆ.",
-  c_heroLead: "ನಿಮ್ಮ ಭಾಷೆಯಲ್ಲಿ ಮಾತನಾಡಿ ಅಥವಾ ಬರೆಯಿರಿ. ನಾವು ಸರಿಯಾದ ಕಚೇರಿಯನ್ನು ಹುಡುಕುತ್ತೇವೆ, ನೀವು ಪ್ರತಿ ಹಂತವನ್ನು ನೋಡಬಹುದು.",
+  c_heroLead: "ಬಟನ್ ಒತ್ತಿ, ಏನು ಹಾಳಾಗಿದೆ ಎಂದು ನಿಮ್ಮ ಭಾಷೆಯಲ್ಲಿ ಹೇಳಿ. ಸಹಾಯಕ ಮಾತನಾಡಿ ಉತ್ತರಿಸುತ್ತದೆ. ನಾವು ಸರಿಯಾದ ಕಚೇರಿಯನ್ನು ಹುಡುಕುತ್ತೇವೆ, ನೀವು ಪ್ರತಿ ಹಂತವನ್ನು ನೋಡಬಹುದು.",
   c_startReport: "ದೂರು ನೀಡಿ",
   c_officerEntry: "ನಾನು ಅಧಿಕಾರಿ",
   c_howTitle: "ಇದು ಹೇಗೆ ಕೆಲಸ ಮಾಡುತ್ತದೆ",
@@ -587,6 +601,13 @@ const kn: Copy = {
   c_err_busy: "ಒಂದೇ ಬಾರಿಗೆ ತುಂಬಾ ಪ್ರಯತ್ನಗಳು. ಒಂದು ನಿಮಿಷ ಕಾದು ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ.",
   c_err_server: "ನಮ್ಮ ಕಡೆ ಏನೋ ತೊಂದರೆ ಇದೆ. ನೀವು ಬರೆದದ್ದು ಇಲ್ಲೇ ಇದೆ. ಕೆಲವು ನಿಮಿಷಗಳ ನಂತರ ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ.",
   c_err_check: "ದಯವಿಟ್ಟು ನೀವು ಬರೆದದ್ದನ್ನು ನೋಡಿ ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ.",
+  c_tapToSpeak: "ಒತ್ತಿ ಮಾತನಾಡಿ",
+  c_tapWhenDone: "ಮಾತು ಮುಗಿದ ಮೇಲೆ ಒತ್ತಿ",
+  c_listeningAuto: "ಕೇಳುತ್ತಿದ್ದೇನೆ… ನೀವು ಮಾತು ನಿಲ್ಲಿಸಿದಾಗ ಕಳುಹಿಸುತ್ತೇನೆ.",
+  c_orType: "ಅಥವಾ ಇಲ್ಲಿ ಬರೆಯಿರಿ",
+  c_voiceReplies: "ಸಹಾಯಕನ ಧ್ವನಿ",
+  c_on: "ಆನ್",
+  c_off: "ಆಫ್",
 }
 
 export const plain = { en, hi, kn }

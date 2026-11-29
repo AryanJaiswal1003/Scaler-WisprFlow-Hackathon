@@ -51,22 +51,64 @@ type VoiceInputOptions = {
   onFinal: (text: string) => void
   onError: (message: string) => void
   messages: { unavailable: string; failed: string; denied: string }
+  /** Stop by itself after this much quiet once something was said (voice-first, hands-free). */
+  silenceMs?: number
+  /** Called when a listening session ends, with everything heard in it. */
+  onEnd?: (heard: string) => void
 }
 
-export function useVoiceInput({ serverAvailable, language, beforeStart, onFinal, onError, messages }: VoiceInputOptions) {
+/** Give up listening when nobody speaks at all for this long. */
+const IDLE_MS = 10_000
+/** Loudness (0..1 RMS) above which the recorder treats input as speech. */
+const SPEECH_LEVEL = 0.04
+
+export function useVoiceInput({ serverAvailable, language, beforeStart, onFinal, onError, messages, silenceMs, onEnd }: VoiceInputOptions) {
   const engine = pickVoiceEngine({ serverAvailable, browserRecognition: browserRecognitionSupported() })
   const [listening, setListening] = useState(false)
   const [transcribing, setTranscribing] = useState(false)
   const [interim, setInterim] = useState("")
   const recognitionRef = useRef<Recognition | null>(null)
   const recorderRef = useRef<MediaRecorder | null>(null)
-  const callbacks = useRef({ onFinal, onError })
-  callbacks.current = { onFinal, onError }
+  const callbacks = useRef({ onFinal, onError, onEnd })
+  callbacks.current = { onFinal, onError, onEnd }
+  const heardRef = useRef("")
+  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const meterRef = useRef<{ context: AudioContext; interval: ReturnType<typeof setInterval> } | null>(null)
+
+  const clearTimers = useCallback(() => {
+    if (timerRef.current) clearTimeout(timerRef.current)
+    timerRef.current = null
+    if (meterRef.current) {
+      clearInterval(meterRef.current.interval)
+      void meterRef.current.context.close().catch(() => undefined)
+      meterRef.current = null
+    }
+  }, [])
 
   useEffect(() => () => {
+    clearTimers()
     recognitionRef.current?.abort()
     recorderRef.current?.stream.getTracks().forEach((track) => track.stop())
+  }, [clearTimers])
+
+  const stopNow = useCallback(() => {
+    recognitionRef.current?.stop()
+    if (recorderRef.current?.state === "recording") recorderRef.current.stop()
   }, [])
+
+  /** (Re)arm the auto-stop: a short wait after speech, a longer one before any. */
+  const arm = useCallback((spoke: boolean) => {
+    if (!silenceMs) return
+    if (timerRef.current) clearTimeout(timerRef.current)
+    timerRef.current = setTimeout(stopNow, spoke ? silenceMs : IDLE_MS)
+  }, [silenceMs, stopNow])
+
+  const finish = useCallback(() => {
+    clearTimers()
+    const heard = heardRef.current.trim()
+    heardRef.current = ""
+    if (heard) callbacks.current.onEnd?.(heard)
+  }, [clearTimers])
 
   const startBrowser = useCallback(() => {
     const Constructor = recognitionConstructor()
@@ -81,10 +123,13 @@ export function useVoiceInput({ serverAvailable, language, beforeStart, onFinal,
         const result = event.results[index]
         const text = result[0].transcript.trim()
         if (!text) continue
-        if (result.isFinal) callbacks.current.onFinal(text)
-        else live = `${live} ${text}`.trim()
+        if (result.isFinal) {
+          callbacks.current.onFinal(text)
+          heardRef.current = `${heardRef.current} ${text}`.trim()
+        } else live = `${live} ${text}`.trim()
       }
       setInterim(live)
+      arm(true)
     }
     recognition.onerror = (event) => {
       if (event.error === "aborted" || event.error === "no-speech") return
@@ -94,11 +139,14 @@ export function useVoiceInput({ serverAvailable, language, beforeStart, onFinal,
       recognitionRef.current = null
       setInterim("")
       setListening(false)
+      finish()
     }
     recognitionRef.current = recognition
+    heardRef.current = ""
     recognition.start()
     setListening(true)
-  }, [language, messages.denied, messages.failed, messages.unavailable])
+    arm(false)
+  }, [arm, finish, language, messages.denied, messages.failed, messages.unavailable])
 
   const startServer = useCallback(async () => {
     if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") throw new Error(messages.unavailable)
@@ -107,6 +155,7 @@ export function useVoiceInput({ serverAvailable, language, beforeStart, onFinal,
     const chunks: Blob[] = []
     recorder.ondataavailable = (event) => { if (event.data.size > 0) chunks.push(event.data) }
     recorder.onstop = () => {
+      clearTimers()
       stream.getTracks().forEach((track) => track.stop())
       recorderRef.current = null
       setListening(false)
@@ -116,19 +165,39 @@ export function useVoiceInput({ serverAvailable, language, beforeStart, onFinal,
       body.set("audio", blob, `dictation.${blob.type.includes("webm") ? "webm" : "wav"}`)
       setTranscribing(true)
       void api<{ transcript: string }>("/api/v1/voice/transcribe", { method: "POST", body })
-        .then((result) => { if (result.transcript.trim()) callbacks.current.onFinal(result.transcript.trim()) })
+        .then((result) => {
+          const text = result.transcript.trim()
+          if (!text) return
+          callbacks.current.onFinal(text)
+          heardRef.current = text
+        })
         .catch((caught) => callbacks.current.onError(caught instanceof Error ? caught.message : messages.failed))
-        .finally(() => setTranscribing(false))
+        .finally(() => { setTranscribing(false); finish() })
     }
     recorderRef.current = recorder
+    heardRef.current = ""
     recorder.start()
     setListening(true)
-  }, [messages.failed, messages.unavailable])
+    if (silenceMs && typeof AudioContext !== "undefined") {
+      // No speech-to-text until the recording ends, so listen to loudness instead: stop after a pause.
+      const context = new AudioContext()
+      const analyser = context.createAnalyser()
+      analyser.fftSize = 1024
+      context.createMediaStreamSource(stream).connect(analyser)
+      const samples = new Float32Array(analyser.fftSize)
+      let spoke = false
+      const interval = setInterval(() => {
+        analyser.getFloatTimeDomainData(samples)
+        let sum = 0
+        for (const sample of samples) sum += sample * sample
+        if (Math.sqrt(sum / samples.length) > SPEECH_LEVEL) { spoke = true; arm(true) }
+      }, 150)
+      meterRef.current = { context, interval }
+      arm(spoke)
+    }
+  }, [arm, clearTimers, finish, messages.failed, messages.unavailable, silenceMs])
 
-  const stop = useCallback(() => {
-    recognitionRef.current?.stop()
-    if (recorderRef.current?.state === "recording") recorderRef.current.stop()
-  }, [])
+  const stop = stopNow
 
   const toggle = useCallback(async () => {
     if (listening) { stop(); return }
@@ -144,7 +213,19 @@ export function useVoiceInput({ serverAvailable, language, beforeStart, onFinal,
     }
   }, [beforeStart, engine, listening, messages.denied, messages.failed, messages.unavailable, startBrowser, startServer, stop])
 
-  return { engine, listening, transcribing, interim, toggle, stop }
+  /** Start without a tap, e.g. after the helper finished speaking. Failures stay quiet. */
+  const start = useCallback(async () => {
+    if (listening || transcribing || engine === "none") return
+    try {
+      await beforeStart?.()
+      if (engine === "server") await startServer()
+      else startBrowser()
+    } catch {
+      setListening(false)
+    }
+  }, [beforeStart, engine, listening, startBrowser, startServer, transcribing])
+
+  return { engine, listening, transcribing, interim, toggle, start, stop }
 }
 
 /** Reads text aloud with the device voice; used for every assistant question. */
@@ -163,6 +244,22 @@ export function pickVoice(voices: readonly SpeechSynthesisVoice[], lang: string)
   const exact = voices.filter((voice) => tag(voice) === wanted)
   const loose = exact.length ? exact : voices.filter((voice) => tag(voice) === base || tag(voice).startsWith(`${base}-`))
   return loose.find((voice) => NATURAL_VOICE.test(voice.name)) ?? loose[0]
+}
+
+/**
+ * Speak a helper turn without interrupting what is already being said, so a
+ * reply and the read-back that follows it are heard in order.
+ */
+export function say(text: string, language: string | undefined, onDone?: (finished: boolean) => void) {
+  if (typeof window === "undefined" || !("speechSynthesis" in window) || !text.trim()) { onDone?.(false); return }
+  const utterance = new SpeechSynthesisUtterance(text)
+  utterance.lang = speechLocale(language)
+  utterance.rate = 0.92
+  const voice = pickVoice(window.speechSynthesis.getVoices(), utterance.lang)
+  if (voice) utterance.voice = voice
+  utterance.onend = () => onDone?.(true)
+  utterance.onerror = () => onDone?.(false)
+  window.speechSynthesis.speak(utterance)
 }
 
 export function useSpeak(language?: string) {
@@ -187,9 +284,13 @@ export function useSpeak(language?: string) {
 }
 
 /** Shared consent step for the microphone (both engines send audio off-device). */
+const consentRecorded = new Set<string>()
+
 export async function recordVoiceConsent(policyVersion: string | undefined) {
-  if (!policyVersion) return
+  // Once per policy version per page load, not a new consent row on every tap.
+  if (!policyVersion || consentRecorded.has(policyVersion)) return
   for (const purpose of ["MICROPHONE_PROCESSING", "EXTERNAL_SPEECH_PROCESSING"]) {
     await api("/api/v1/users/me/consents", { method: "POST", body: JSON.stringify({ purpose, granted: true, policy_version: policyVersion }) })
   }
+  consentRecorded.add(policyVersion)
 }

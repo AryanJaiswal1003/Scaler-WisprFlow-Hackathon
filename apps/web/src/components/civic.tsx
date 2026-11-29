@@ -7,12 +7,13 @@ import {
   Square, TrafficCone, Trash2, Volume2, VolumeX, Waves, Check, type LucideIcon,
 } from "lucide-react"
 import { motion } from "motion/react"
-import { useCallback, type ReactNode } from "react"
+import { useCallback, useEffect, useRef, type ReactNode } from "react"
 import { useTranslation } from "react-i18next"
 import { PromptInput, PromptInputActions, PromptInputTextarea } from "@/components/kit/prompt-input"
 import { cn } from "@/lib/utils"
 import { JOURNEY_STAGES } from "@/features/citizen/journey"
-import { recordVoiceConsent, useSpeak, useVoiceInput } from "@/services/voice"
+import { recordVoiceConsent, say, useSpeak, useVoiceInput } from "@/services/voice"
+import { voiceSession } from "@/features/report/voiceFirst"
 import { codeLabel } from "./form"
 import { relativeTime } from "@/features/report/human"
 
@@ -101,6 +102,23 @@ export function When({ value, className }: { value: string; className?: string }
   return <time dateTime={value} title={date.toLocaleString(`${language}-IN`)} className={className}>{relativeTime(value, language)}</time>
 }
 
+/**
+ * Says a helper turn out loud once (voice-first). A new `turnKey` means a new
+ * turn; `onSpoken` runs when the device finished saying it.
+ */
+export function SpeakOnce({ text, turnKey, enabled, onSpoken }: { text: string; turnKey: string; enabled: boolean; onSpoken?: () => void }) {
+  const { i18n } = useTranslation()
+  const said = useRef("")
+  const done = useRef(onSpoken)
+  done.current = onSpoken
+  useEffect(() => {
+    if (!enabled || !text || said.current === turnKey) return
+    said.current = turnKey
+    say(text, i18n.resolvedLanguage, (finished) => { if (finished) done.current?.() })
+  }, [enabled, i18n.resolvedLanguage, text, turnKey])
+  return null
+}
+
 export function ListenButton({ id, text, className, tone = "light" }: { id: string; text: string; className?: string; tone?: "light" | "dark" }) {
   const { t, i18n } = useTranslation()
   const { supported, speakingId, speak } = useSpeak(i18n.resolvedLanguage)
@@ -142,12 +160,22 @@ type ComposerProps = {
   tone?: "light" | "dark"
   sendLabel?: string
   children?: ReactNode
+  /**
+   * Voice-first: a big "Tap and speak" button comes first, and when the person
+   * stops talking their words are sent with this (no Send tap needed).
+   */
+  onVoiceSubmit?: (text: string) => void
+  /** Each change starts listening without a tap (hands-free, after the helper spoke). */
+  listenToken?: number
 }
 
-export function VoiceComposer({ value, onChange, onSubmit, placeholder, label, serverVoice, policyVersion, signedIn = true, busy = false, disabled = false, onError, onPhoto, photoLabel, tone = "light", sendLabel, children }: ComposerProps) {
+export function VoiceComposer({ value, onChange, onSubmit, placeholder, label, serverVoice, policyVersion, signedIn = true, busy = false, disabled = false, onError, onPhoto, photoLabel, tone = "light", sendLabel, children, onVoiceSubmit, listenToken }: ComposerProps) {
   const { t, i18n } = useTranslation()
   const append = useCallback((text: string) => onChange([value.trim(), text.trim()].filter(Boolean).join(" ")), [onChange, value])
   const beforeStart = useCallback(async () => { if (signedIn) await recordVoiceConsent(policyVersion) }, [policyVersion, signedIn])
+  // What was already typed when listening began; the spoken words are added to it.
+  const typedBefore = useRef("")
+  const voiceFirst = Boolean(onVoiceSubmit)
   const voice = useVoiceInput({
     serverAvailable: serverVoice,
     language: i18n.resolvedLanguage,
@@ -155,16 +183,53 @@ export function VoiceComposer({ value, onChange, onSubmit, placeholder, label, s
     onFinal: append,
     onError,
     messages: { unavailable: t("c_voiceUnavailable"), failed: t("c_voiceFailed"), denied: t("c_voiceDenied") },
+    silenceMs: voiceFirst ? 1800 : undefined,
+    onEnd: (heard) => {
+      if (!onVoiceSubmit || busy || disabled) return
+      voiceSession.spoken = true
+      onVoiceSubmit([typedBefore.current.trim(), heard].filter(Boolean).join(" "))
+    },
   })
+  const startListening = voice.start
+  // Each token is one request to listen; a re-render must not reopen the microphone.
+  const handledToken = useRef(listenToken ?? 0)
+  useEffect(() => {
+    if (!listenToken || disabled || handledToken.current === listenToken) return
+    handledToken.current = listenToken
+    typedBefore.current = ""
+    void startListening()
+  }, [disabled, listenToken, startListening])
   const dark = tone === "dark"
   const canSend = value.trim().length > 0 && !busy && !disabled
+  const submitTyped = () => { if (!canSend) return; voiceSession.spoken = false; onSubmit() }
+  const tapMic = () => { if (!voice.listening) typedBefore.current = value; void voice.toggle() }
   const shown = voice.listening && voice.interim ? [value.trim(), voice.interim].filter(Boolean).join(" ") : value
   return (
     <div className="grid min-w-0 gap-2">
+      {voiceFirst && voice.engine !== "none" ? (
+        <div className="grid gap-2">
+          <button
+            type="button"
+            onClick={tapMic}
+            disabled={disabled || busy || voice.transcribing}
+            aria-pressed={voice.listening}
+            className={cn(
+              "relative flex min-h-16 w-full items-center justify-center gap-3 rounded-full px-6 text-lg font-semibold shadow-civic-md transition disabled:opacity-50",
+              voice.listening ? "bg-ember text-white ring-8 ring-ember/25 motion-safe:animate-pulse" : dark ? "bg-[#fff6ec] text-plum hover:bg-white" : "bg-ember text-white hover:bg-ember-dark",
+            )}
+          >
+            <span className={cn("grid size-11 place-items-center rounded-full", voice.listening || !dark ? "bg-white/20" : "bg-peach")} aria-hidden="true">
+              {voice.listening ? <Square className="size-5 fill-current" /> : voice.transcribing ? <LoaderCircle className="size-6 animate-spin" /> : <Mic className="size-6" />}
+            </span>
+            {voice.listening ? t("c_tapWhenDone") : voice.transcribing ? t("c_transcribing") : t("c_tapToSpeak")}
+          </button>
+          <p role={voice.listening ? "status" : undefined} className={cn("text-center text-sm", dark ? "text-white/70" : "text-muted")}>{voice.listening ? t("c_listeningAuto") : t("c_orType")}</p>
+        </div>
+      ) : null}
       <PromptInput
         value={shown}
         onValueChange={onChange}
-        onSubmit={() => { if (canSend) onSubmit() }}
+        onSubmit={submitTyped}
         isLoading={busy}
         disabled={disabled}
         className={cn(
@@ -182,7 +247,7 @@ export function VoiceComposer({ value, onChange, onSubmit, placeholder, label, s
         {children}
         <PromptInputActions className="flex flex-wrap items-center justify-between gap-2 px-1 pt-2">
           <div className="flex flex-wrap items-center gap-2">
-            {voice.engine !== "none" ? (
+            {voice.engine !== "none" && !voiceFirst ? (
               <button
                 type="button"
                 onClick={() => void voice.toggle()}
@@ -206,7 +271,7 @@ export function VoiceComposer({ value, onChange, onSubmit, placeholder, label, s
           </div>
           <button
             type="button"
-            onClick={() => { if (canSend) onSubmit() }}
+            onClick={submitTyped}
             disabled={!canSend}
             aria-label={sendLabel ?? t("sendAnswer")}
             className={cn("inline-flex min-h-11 items-center gap-2 rounded-full px-5 font-semibold transition disabled:opacity-40", dark ? "bg-white text-plum" : "bg-plum text-white hover:bg-plum-soft")}
@@ -216,7 +281,7 @@ export function VoiceComposer({ value, onChange, onSubmit, placeholder, label, s
           </button>
         </PromptInputActions>
       </PromptInput>
-      {voice.listening ? (
+      {voice.listening && !voiceFirst ? (
         <p role="status" className={cn("flex items-center gap-2 px-3 text-sm font-semibold", dark ? "text-white/80" : "text-ember-dark")}>
           <span className="flex h-4 items-end gap-0.5" aria-hidden="true">
             {[0, 1, 2, 3, 4].map((bar) => (

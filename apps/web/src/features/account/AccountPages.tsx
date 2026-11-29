@@ -96,6 +96,7 @@ export function Landing() {
               value={text}
               onChange={setText}
               onSubmit={() => void begin()}
+              onVoiceSubmit={(words) => void begin(words)}
               label={t("reportIssue")}
               placeholder={t("c_placeholder")}
               serverVoice={Boolean(capabilities.data?.voice.live_voice.available)}

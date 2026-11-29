@@ -99,8 +99,21 @@ Found by walking the report flow as a first-time user: the helper was a letter "
 | HU-12 | P2 | Officer is faceless ("an officer") | Show the officer's name and role on the complaint. Needs an officer display-name field and the officers' agreement | 🔜 |
 | HU-13 | P2 | No idea how long a fix takes | "Street lights are usually fixed in about N days". Needs real service-level data; not invented | 🔜 |
 | HU-14 | P2 | Updates read like system events | Rewrite notifications as sentences ("The officer marked the water pipe work done") in the citizen's language | 🔜 |
-| HU-15 | P2 | People who spoke still have to read replies | When the last answer was spoken, read the reply aloud automatically (opt-out) | 🔜 |
-| HU-16 | P2 | Nobody follows up | A gentle reminder if "Is it fixed?" is unanswered after a few days | 🔜 |
+| HU-15 | P1 | People who spoke still had to read replies | Sahayak says every new turn aloud (on by default, one switch to turn it off). If the last answer was spoken, it listens again by itself | ✅ |
+| HU-16 | P2 | Nobody followed up | One reminder when "Is it fixed?" is unanswered 3 days after the officer's response (`enqueue_check_reminders`, dev loop and hourly Celery task) | ✅ |
+
+### Voice first
+
+| # | Change | Status |
+|---|---|---|
+| VF-1 | Landing, home and report screens lead with one big "Tap and speak" button; typing is the fallback underneath | ✅ |
+| VF-2 | No Send tap after speaking: the words are sent when the person stops talking (1.8 s pause; 10 s with no speech closes the mic). Works for browser speech and for server speech (loudness-based pause detection) | ✅ |
+| VF-3 | Hands-free loop: helper speaks → listens → helper speaks, until the review screen | ✅ |
+| VF-4 | A spoken or typed "yes / haan / ಹೌದು" or "no / nahi / ಇಲ್ಲ" answers "Is that the place?"; "no" is never saved as the place, and "no, near the temple" keeps the place | ✅ |
+| VF-5 | The review read-back and the thank-you after sending are spoken; each update has a Listen button | ✅ |
+| VF-6 | Category tiles (shown only when the first sentence was not understood) still need a tap | 🔜 |
+| VF-7 | Sending the complaint still needs a tap on "Yes, send my complaint" on purpose: it is the citizen's explicit approval | — |
+| VF-8 | Speech output uses the device's voices; there is no server text-to-speech provider, so Kannada depends on the phone having a Kannada voice | 🔜 |
 
 ## 6. Enhancements (product)
 

@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query"
-import { Building2, Camera, CircleCheck, ClipboardCheck, LoaderCircle, LocateFixed, MapPin, MessageCircle, Send, Trash2, TriangleAlert } from "lucide-react"
+import { Volume2, VolumeX, Building2, Camera, CircleCheck, ClipboardCheck, LoaderCircle, LocateFixed, MapPin, MessageCircle, Send, Trash2, TriangleAlert } from "lucide-react"
 import { useEffect, useRef, useState } from "react"
 import { useTranslation } from "react-i18next"
 import type { TFunction } from "i18next"
@@ -9,7 +9,7 @@ import { Message, MessageContent } from "@/components/kit/message"
 import { StepIndicator } from "@/components/watermelon/step-indicator"
 import { cn } from "@/lib/utils"
 import { useAuth } from "../../auth"
-import { CategoryBadge, CategoryTiles, ListenButton, LoadingLine, VoiceComposer } from "../../components/civic"
+import { CategoryBadge, CategoryTiles, ListenButton, LoadingLine, SpeakOnce, VoiceComposer } from "../../components/civic"
 import { codeLabel, control } from "../../components/form"
 import { Button, CaptureList, Notice, RuleTrace } from "../../components/ui"
 import { DependencyView } from "../graph/DependencyView"
@@ -21,6 +21,7 @@ import { ApiError, api, apiBlob } from "../../services/api"
 import { rememberKey } from "../../services/keys"
 import { clearPendingEvidence, loadPendingEvidence, savePendingEvidence } from "../../services/pendingEvidence"
 import { errorKey, humanThread, type ThreadMessage } from "./human"
+import { answerToPlace, latestHelperTurn, useVoiceReplies, voiceSession } from "./voiceFirst"
 import { startReport, takeQuickText } from "./start"
 
 /** A failure in words people can act on; an unexpected server message is kept as a last resort. */
@@ -110,6 +111,10 @@ export function ReportPage() {
   const [photoNote, setPhotoNote] = useState("")
   const photoInput = useRef<HTMLInputElement>(null)
   const autoSent = useRef(false)
+  const [voiceOn, setVoiceOn] = useVoiceReplies()
+  const [listenToken, setListenToken] = useState(0)
+  // After "No, that is not the place", ask for the place in the usual way.
+  const [placeRejected, setPlaceRejected] = useState(false)
   const pending = data?.clarification?.field || data?.state.pending
   const categories = capabilities.data?.intake.categories ?? []
   const imageAccept = (capabilities.data?.evidence.media_types ?? []).filter((type) => type.startsWith("image/")).join(",")
@@ -125,6 +130,7 @@ export function ReportPage() {
     try {
       await api(`/api/v1/conversations/${data.id}/messages`, { method: "POST", headers: { "Idempotency-Key": key }, body: JSON.stringify({ content, expected_revision: data.revision }) })
       setAnswer("")
+      setPlaceRejected(false)
       await refresh()
     } catch (caught) {
       if (caught instanceof ApiError && caught.status === 409) await refresh()
@@ -154,7 +160,15 @@ export function ReportPage() {
   if (!data) return conversation.isError ? <Notice>{t("c_somethingWrong")}</Notice> : <LoadingLine />
   const current = stepFor(data, draft.data)
   // A place the citizen already said is offered back instead of asked from scratch.
-  const heardPlace = pending === "location" ? data.state.heard_location : undefined
+  const heardPlace = pending === "location" && !placeRejected ? data.state.heard_location : undefined
+  /** Typed or spoken: a yes/no to "Is that the place?" is understood, not saved as the place. */
+  function submitAnswer(text: string) {
+    if (!heardPlace) { void send(text); return }
+    const reply = answerToPlace(text)
+    if (reply.kind === "yes") void send(heardPlace)
+    else if (reply.kind === "place") void send(reply.place)
+    else { setAnswer(""); setPlaceRejected(true) }
+  }
   const question = heardPlace
     ? t("c_q_locationHeard", { place: heardPlace })
     : pending ? t(`c_q_${pending}`, { defaultValue: data.clarification?.question || data.state.question || "" }) : ""
@@ -170,11 +184,20 @@ export function ReportPage() {
     },
   })
   // A person would not ask "where?" and then "is it here?"; the heard place replaces the generic question.
-  const thread = heardPlace && told.at(-1)?.role === "assistant" ? [...told.slice(0, -1), { role: "assistant", content: question }] : told
+  const thread = (heardPlace || placeRejected) && told.at(-1)?.role === "assistant" ? [...told.slice(0, -1), { role: "assistant", content: question }] : told
+  // Voice-first: say each new helper turn aloud; if the person was talking, listen again after it.
+  const helperTurn = data.case_id ? "" : latestHelperTurn(thread)
+  const canAnswer = !data.draft_id && Boolean(pending) && pending !== "review"
   return (
     <div className="mx-auto grid w-full max-w-5xl gap-6">
       <header className="grid gap-4">
-        <h1 className="type-title text-plum">{t("c_reportProgress")}</h1>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h1 className="type-title text-plum">{t("c_reportProgress")}</h1>
+          <button type="button" onClick={() => setVoiceOn(!voiceOn)} aria-pressed={voiceOn} className={cn("inline-flex min-h-11 items-center gap-2 rounded-full border px-4 font-semibold transition", voiceOn ? "border-ember/40 bg-peach text-ember-dark" : "border-line bg-surface text-muted")}>
+            {voiceOn ? <Volume2 className="size-5" aria-hidden="true" /> : <VolumeX className="size-5" aria-hidden="true" />}
+            {t("c_voiceReplies")}: {voiceOn ? t("c_on") : t("c_off")}
+          </button>
+        </div>
         <StepIndicator steps={steps} current={current} label={t("c_reportProgress")} />
       </header>
 
@@ -217,6 +240,12 @@ export function ReportPage() {
                 </Message>
               ) : null}
               <ChatContainerScrollAnchor />
+              <SpeakOnce
+                text={helperTurn}
+                turnKey={`${data.id}:${thread.length}:${data.revision}:${placeRejected}:${Boolean(data.draft_id)}`}
+                enabled={voiceOn}
+                onSpoken={() => { if (voiceSession.spoken && canAnswer && pending !== "category") setListenToken((count) => count + 1) }}
+              />
             </ChatContainerContent>
           </ChatContainerRoot>
 
@@ -228,14 +257,14 @@ export function ReportPage() {
           ) : null}
 
           {!data.draft_id ? (
-            <form className="dusk-deep grain grid gap-4 rounded-[2rem] border border-white/10 p-4 shadow-civic-lg sm:p-6" onSubmit={(event) => { event.preventDefault(); void send(answer) }}>
+            <form className="dusk-deep grain grid gap-4 rounded-[2rem] border border-white/10 p-4 shadow-civic-lg sm:p-6" onSubmit={(event) => { event.preventDefault(); submitAnswer(answer) }}>
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <p className="type-card text-[#fff6ec]">{question}</p>
                 <ListenButton id="question" text={question} tone="dark" />
               </div>
               {heardPlace ? (
                 <div className="grid gap-2">
-                  <button type="button" disabled={sending} onClick={() => void send(heardPlace)} className="inline-flex min-h-12 w-fit items-center gap-2 rounded-full bg-[#fff6ec] px-6 font-semibold text-plum shadow-civic-sm disabled:opacity-40">
+                  <button type="button" disabled={sending} onClick={() => { voiceSession.spoken = false; void send(heardPlace) }} className="inline-flex min-h-12 w-fit items-center gap-2 rounded-full bg-[#fff6ec] px-6 font-semibold text-plum shadow-civic-sm disabled:opacity-40">
                     <MapPin className="size-5" aria-hidden="true" />{t("c_yesThatPlace")}
                   </button>
                   <p className="text-[#fbe9da]">{t("c_orTypePlace")}</p>
@@ -254,7 +283,9 @@ export function ReportPage() {
                 <VoiceComposer
                   value={answer}
                   onChange={setAnswer}
-                  onSubmit={() => void send(answer)}
+                  onSubmit={() => submitAnswer(answer)}
+                  onVoiceSubmit={submitAnswer}
+                  listenToken={listenToken}
                   label={t("yourAnswer")}
                   placeholder={t("c_typeOrSpeak")}
                   serverVoice={Boolean(capabilities.data?.voice.live_voice.available)}
@@ -273,7 +304,7 @@ export function ReportPage() {
 
         {data.draft_id ? (
           <div className="order-1 lg:order-2">
-            <DraftPanel draftId={data.draft_id} userId={userId} onSubmitted={(caseId) => navigate(`/app/complaints/${caseId}`, { state: { justSent: true } })} />
+            <DraftPanel draftId={data.draft_id} userId={userId} voiceOn={voiceOn} onSubmitted={(caseId) => navigate(`/app/complaints/${caseId}`, { state: { justSent: true } })} />
           </div>
         ) : null}
       </div>
@@ -294,7 +325,7 @@ function HelperFace() {
   )
 }
 
-function DraftPanel({ draftId, userId, onSubmitted }: { draftId: string; userId?: string; onSubmitted: (caseId: string) => void }) {
+function DraftPanel({ draftId, userId, voiceOn = false, onSubmitted }: { draftId: string; userId?: string; voiceOn?: boolean; onSubmitted: (caseId: string) => void }) {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
   const draft = useQuery({ queryKey: ["draft", draftId], queryFn: () => api<Draft>(`/api/v1/complaint-drafts/${draftId}`) })
@@ -401,16 +432,21 @@ function DraftPanel({ draftId, userId, onSubmitted }: { draftId: string; userId?
         <p className="mt-1 text-muted">{t("c_reviewLead")}</p>
       </div>
 
-      {saved?.location ? (
-        <section className="grid gap-2 rounded-civic-lg bg-peach/60 p-4" aria-labelledby="read-back-title">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h3 id="read-back-title" className="type-label text-plum">{t("c_readBackTitle")}</h3>
-            <ListenButton id="read-back" text={`${t("c_readBackTitle")}. ${t("c_readBack", { problem: t(`c_cathint_${saved.category}`, { defaultValue: codeLabel(t, "category", saved.category) }), place: saved.location })} ${t("c_readBackAsk")}`} />
-          </div>
-          <p className="text-[1.0625rem] font-semibold leading-relaxed text-ink">{t("c_readBack", { problem: t(`c_cathint_${saved.category}`, { defaultValue: codeLabel(t, "category", saved.category) }), place: saved.location })}</p>
-          <p className="text-muted">{t("c_readBackAsk")}</p>
-        </section>
-      ) : null}
+      {saved?.location ? (() => {
+        const understood = t("c_readBack", { problem: t(`c_cathint_${saved.category}`, { defaultValue: codeLabel(t, "category", saved.category) }), place: saved.location })
+        const spoken = `${t("c_readBackTitle")}. ${understood} ${t("c_readBackAsk")}`
+        return (
+          <section className="grid gap-2 rounded-civic-lg bg-peach/60 p-4" aria-labelledby="read-back-title">
+            <SpeakOnce text={spoken} turnKey={draftId} enabled={voiceOn} />
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 id="read-back-title" className="type-label text-plum">{t("c_readBackTitle")}</h3>
+              <ListenButton id="read-back" text={spoken} />
+            </div>
+            <p className="text-[1.0625rem] font-semibold leading-relaxed text-ink">{understood}</p>
+            <p className="text-muted">{t("c_readBackAsk")}</p>
+          </section>
+        )
+      })() : null}
 
       <div className="grid gap-2">
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -424,13 +460,13 @@ function DraftPanel({ draftId, userId, onSubmitted }: { draftId: string; userId?
 
       <label className="grid gap-2">
         <span className="type-label">{t("c_whatHappened")}</span>
-        <textarea aria-label={t("description")} className={`${control} min-h-28 py-3 text-[1.0625rem] leading-relaxed`} value={current.description} onChange={(event) => update({ description: event.target.value })} />
+        <textarea className={`${control} min-h-28 py-3 text-[1.0625rem] leading-relaxed`} value={current.description} onChange={(event) => update({ description: event.target.value })} />
       </label>
 
       <div className="grid gap-3">
         <label className="grid gap-2">
           <span className="type-label">{t("c_placeName")}</span>
-          <input aria-label={t("location")} className={`${control} text-[1.0625rem]`} value={current.location} onChange={(event) => update({ location: event.target.value })} />
+          <input className={`${control} text-[1.0625rem]`} value={current.location} onChange={(event) => update({ location: event.target.value })} />
         </label>
         <div className="grid gap-2">
           <div className="flex flex-wrap items-center justify-between gap-2">

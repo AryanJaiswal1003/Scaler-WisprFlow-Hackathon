@@ -3,7 +3,8 @@ import { lazy, Suspense, useEffect, useState } from "react"
 import { useTranslation } from "react-i18next"
 import { Link, useLocation, useParams } from "react-router-dom"
 import { useAuth } from "../../auth"
-import { When } from "../../components/civic"
+import { SpeakOnce, When } from "../../components/civic"
+import { useVoiceReplies } from "../report/voiceFirst"
 import { codeLabel, control, eventLabel, textValue } from "../../components/form"
 import { Button, CaptureList, DecisionLine, DimensionList, EmptyState, Field, Notice, PrivateImage, ResponsibilityList, RuleTrace, StatusLine, Surface } from "../../components/ui"
 import type { Assessment, Capabilities, CaseDetail, CitizenDecision, DirectoryEntry, Escalation, EscalationSummary, EvidenceMeta, Related, Resolution, ResolutionChecks, ResolutionVersion, RoutingTask, TimelineEvent } from "../../domain"
@@ -27,6 +28,7 @@ export function CasePage({ desk }: { desk: "citizen" | "officer" }) {
   const { t } = useTranslation()
   // Arriving straight from "Yes, send my complaint": say thank you like a person would.
   const justSent = Boolean((useLocation().state as { justSent?: boolean } | null)?.justSent)
+  const [voiceOn] = useVoiceReplies()
   const queryClient = useQueryClient()
   const principal = useAuth((state) => state.principal)
   const [error, setError] = useState("")
@@ -329,6 +331,7 @@ export function CasePage({ desk }: { desk: "citizen" | "officer" }) {
     <div className="grid min-w-0 gap-8">
       {justSent ? (
         <section className="dusk-deep grain grid gap-1 rounded-civic-xl p-5 text-white shadow-civic-md" role="status" aria-labelledby="thanks-title">
+          <SpeakOnce text={`${t("c_thanksSentTitle")}. ${t("c_thanksSent")}`} turnKey={caseId} enabled={voiceOn} />
           <h2 id="thanks-title" className="type-card">{t("c_thanksSentTitle")}</h2>
           <p className="text-[1.0625rem] leading-relaxed text-white/90">{t("c_thanksSent")}</p>
         </section>

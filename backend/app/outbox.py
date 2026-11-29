@@ -1,5 +1,5 @@
 """Transactional in-app notifications, driven by a periodic Celery task."""
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 from .models import Case, Notification, OutboxEvent, Task, User
@@ -21,6 +21,7 @@ MESSAGES = {
     "case.cancelled": "The citizen cancelled this complaint in NagarSuno. It has not been sent to an authority.",
     "department.task.reopened": "A completed department task was reopened in NagarSuno. This does not establish that the problem is physically resolved.",
     "department.task.agency_corrected": "An officer corrected the suggested department on a task in NagarSuno. Jurisdiction is not verified and it has not been sent to an authority.",
+    "resolution.check.reminder": "Reminder: the office says the work on your complaint is done. Please go and look, then tell us if it is fixed.",
     "issue.linked": "A citizen confirmed that their report refers to the same condition as another report in NagarSuno. The reports were not merged and nothing was sent to an authority.",
 }
 
@@ -83,3 +84,35 @@ def drain_notifications(db: Session, limit: int = 50) -> int:
     except Exception:
         db.rollback()
         raise
+
+
+# One gentle nudge when "Is it fixed?" has waited this long, once per officer response.
+CHECK_REMINDER_AFTER = timedelta(days=3)
+
+
+def enqueue_check_reminders(db: Session, now: datetime | None = None, limit: int = 100) -> int:
+    """Queue a single reminder for each case still waiting on the citizen's check."""
+    now = now or datetime.now(timezone.utc)
+    cutoff = now - CHECK_REMINDER_AFTER
+    waiting = db.scalars(select(Case).where(Case.status == "AWAITING_CITIZEN_VERIFICATION").order_by(Case.id).limit(limit)).all()
+    queued = 0
+    for case in waiting:
+        asked = db.scalar(
+            select(OutboxEvent.created_at)
+            .where(OutboxEvent.aggregate_id == case.id, OutboxEvent.event_type == "resolution.verification.requested")
+            .order_by(OutboxEvent.created_at.desc())
+            .limit(1)
+        )
+        if asked is None or asked > cutoff:
+            continue
+        already = db.scalar(
+            select(OutboxEvent.id)
+            .where(OutboxEvent.aggregate_id == case.id, OutboxEvent.event_type == "resolution.check.reminder", OutboxEvent.created_at >= asked)
+            .limit(1)
+        )
+        if already:
+            continue
+        enqueue_notice(db, "resolution.check.reminder", case.id, case.owner_id)
+        queued += 1
+    db.commit()
+    return queued

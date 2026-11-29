@@ -120,7 +120,7 @@ test("home composer shows mic beside send and carries typed text into the report
   await answer(page, /^You said it is beside the bus stop\. Is that the place\?/, "Near the demonstration market in Bengaluru")
   const review = page.getByRole("region", { name: "Check your report" })
   await expect(review).toBeVisible({ timeout: 30_000 })
-  await expect(review.getByRole("textbox", { name: "Description" })).toHaveValue(typedReport)
+  await expect(review.getByRole("textbox", { name: "What is wrong" })).toHaveValue(typedReport)
   await expect(review.getByText("Road damage", { exact: true })).toBeVisible()
 })
 
