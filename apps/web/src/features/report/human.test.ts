@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import { ApiError } from "../../services/api"
-import { errorKey, humanThread, mentionsDanger, relativeTime } from "./human"
+import { errorKey, humanThread, mentionsDanger, noticeKey, relativeTime } from "./human"
 import { pickVoice } from "../../services/voice"
 
 describe("hearing that someone could get hurt", () => {
@@ -91,5 +91,17 @@ describe("a conversation that sounds like a person", () => {
 
   it("only greets before the person has said anything", () => {
     expect(humanThread([ask("What problem?")], { words }).map((message) => message.content)).toEqual(["INTRO", "What problem?"])
+  })
+})
+
+describe("saying an update in the person's language", () => {
+  it("looks the notice up by its kind", () => {
+    expect(noticeKey("resolution.check.reminder")).toBe("c_note_resolution_check_reminder")
+    expect(noticeKey("case.created")).toBe("c_note_case_created")
+  })
+  it("falls back to the stored text when the kind is unknown", () => {
+    expect(noticeKey(null)).toBeNull()
+    expect(noticeKey(undefined)).toBeNull()
+    expect(noticeKey("weird kind!")).toBeNull()
   })
 })

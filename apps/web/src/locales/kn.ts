@@ -175,7 +175,7 @@ export const kn: { [K in keyof typeof en]: string } = {
   sentFalse: "ಈ ಕರಡು ಕಳುಹಿಸಲಾಗಿಲ್ಲ.",
   tasks: "ಇಲಾಖೆ ಕೆಲಸಗಳು",
   recordAction: "ಮಾಡಿದ ಕೆಲಸ ಬರೆಯಿರಿ",
-  acknowledgeTask: "ಈ ಕೆಲಸವನ್ನು ಅಂಗೀಕರಿಸಿ",
+  acknowledgeTask: "ಈ ಕೆಲಸವನ್ನು ಸ್ವೀಕರಿಸಿ",
   reopenTask: "ಈ ಕೆಲಸವನ್ನು ಮರುತೆರೆಯಿರಿ",
   markComplete: "ಈ ಕೆಲಸ ಪೂರ್ಣ",
   correctAgency: "ಇಲಾಖೆಯ ಲೇಬಲ್ ಸರಿಪಡಿಸಿ",

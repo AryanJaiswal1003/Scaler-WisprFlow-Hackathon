@@ -53,6 +53,7 @@ from .rti_agent import rti_graph
 from .errors import CodedHTTPError, coded_http_error_handler
 from .http_guards import JSON_BODY_MAX_BYTES, MULTIPART_OVERHEAD_BYTES, BodyTooLarge, RequestGuardMiddleware, body_too_large_handler, unhandled_error_handler, validation_error_handler
 from .outbox import drain_notifications, enqueue_check_reminders
+from .sarvam_provider import SPEECH_OUTPUT_LANGUAGES, SarvamUnavailable, sarvam_tts_configured, synthesize_speech
 from fastapi.exceptions import RequestValidationError
 from contextlib import asynccontextmanager
 import logging
@@ -256,7 +257,8 @@ class VoiceStart(Input):
     mode: Literal["simulation", "deepgram", "wispr_flow"] = "simulation"
 
 class VoiceSynthesisInput(Input):
-    text: str = Field(min_length=1, max_length=5000)
+    text: str = Field(min_length=1, max_length=2500)
+    language: Literal["en", "hi", "kn"] = "en"
 
 class SimulatedTurn(Input):
     turn_id: UUID
@@ -496,6 +498,12 @@ def voice_capabilities():
     livekit_config_present = configured_env("LIVEKIT_URL", "LIVEKIT_API_KEY", "LIVEKIT_API_SECRET")
     sarvam_config_present = configured_env("SARVAM_API_KEY")
     return {
+        "speech_output": {
+            "available": sarvam_config_present,
+            "provider": "sarvam" if sarvam_config_present else None,
+            "languages": sorted(SPEECH_OUTPUT_LANGUAGES),
+            "requires_consent": ["EXTERNAL_SPEECH_PROCESSING"],
+        },
         "simulation": {"available": True, "audio_processed": False, "language": "en"},
         "text": {"available": True},
         "live_voice": {
@@ -532,10 +540,10 @@ def voice_capabilities():
                 "reason": "LiveKit provider is not integrated in this build." if livekit_config_present else "LiveKit credentials are not configured.",
             },
             "sarvam": {
-                "available": False,
+                "available": sarvam_config_present,
                 "configured": sarvam_config_present,
-                "mode": None,
-                "reason": "Sarvam provider is not integrated in this build." if sarvam_config_present else "Sarvam credentials are not configured.",
+                "mode": "text_to_speech" if sarvam_config_present else None,
+                "reason": None if sarvam_config_present else "Sarvam credentials are not configured.",
             },
         },
         "continuous_streaming": {
@@ -591,8 +599,16 @@ def transcribe_voice(provider: Literal["deepgram", "wispr_flow"] | None = Form(d
     return {"mode": selected_provider, "audio_processed": True, "transcript": transcript_text, "speech": speech, "raw_audio_retained": False}
 
 @app.post("/api/v1/voice/synthesize")
-def synthesize_voice(body: VoiceSynthesisInput, user: User = Depends(identity)):
-    raise HTTPException(503, "Voice synthesis is not configured")
+def synthesize_voice(body: VoiceSynthesisInput, user: User = Depends(identity), db: Session = Depends(session)):
+    if not sarvam_tts_configured(): raise HTTPException(503, "Voice synthesis is not configured")
+    # The text can be the citizen's own words (the read-back), so it needs external-speech consent.
+    require_consent(user.id, "EXTERNAL_SPEECH_PROCESSING", db)
+    db.close()
+    try:
+        audio = synthesize_speech(body.text, body.language)
+    except SarvamUnavailable as exc:
+        raise HTTPException(503, "Voice synthesis is temporarily unavailable") from exc
+    return Response(content=audio, media_type="audio/wav", headers={"Cache-Control": "no-store"})
 
 @app.get("/api/v1/privacy/policy")
 def privacy_policy():
@@ -738,7 +754,9 @@ def data_export_section(section: str, response: Response, cursor: UUID | None = 
 @app.get("/api/v1/notifications")
 def list_notifications(user: User = Depends(identity), db: Session = Depends(session)):
     rows = db.scalars(select(Notification).where(Notification.user_id == user.id).order_by(Notification.created_at.desc(), Notification.id.desc()).limit(100)).all()
-    return [{"id": n.id, "case_id": n.case_id, "message": n.message, "created_at": n.created_at, "read_at": n.read_at} for n in rows]
+    kinds = dict(db.execute(select(OutboxEvent.id, OutboxEvent.event_type).where(OutboxEvent.id.in_([n.outbox_event_id for n in rows]))).all()) if rows else {}
+    # `kind` lets the app say the notice in the person's language; `message` stays the stored English text.
+    return [{"id": n.id, "case_id": n.case_id, "kind": kinds.get(n.outbox_event_id), "message": n.message, "created_at": n.created_at, "read_at": n.read_at} for n in rows]
 
 def notification_stream_fingerprint(credentials: HTTPAuthorizationCredentials, user_id: str) -> str:
     # A new short-lived session per poll avoids holding database connections while idle.

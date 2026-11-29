@@ -9,7 +9,9 @@ import { NotificationStack } from "@/components/watermelon/notification-list"
 import { cn } from "@/lib/utils"
 import { useAuth } from "../../auth"
 import { CategoryBadge, JourneyTracker, ListenButton, LoadingLine, VoiceComposer, When } from "../../components/civic"
-import { relativeTime } from "../report/human"
+import { noticeKey, relativeTime } from "../report/human"
+import type { TFunction } from "i18next"
+
 import { Notice } from "../../components/ui"
 import type { Capabilities, CaseOverview, CaseSummary, ConversationSummary, Draft, NotificationItem, Policy } from "../../domain"
 import { currentInterfaceLanguage } from "../../i18n"
@@ -17,6 +19,12 @@ import { ApiError, api } from "../../services/api"
 import { savePendingEvidence } from "../../services/pendingEvidence"
 import { startReport } from "../report/start"
 import { isNextStep, journey, nextStepFromStatus, type NextStep } from "./journey"
+
+/** The update in the person's language; the stored English text if the kind is unknown. */
+function noticeText(t: TFunction, note: { kind?: string | null; message: string }) {
+  const key = noticeKey(note.kind)
+  return key ? t(key, { defaultValue: note.message }) : note.message
+}
 
 type Tab = "all" | "needs" | "active" | "done"
 const PAGE = 6
@@ -133,7 +141,7 @@ export function Home() {
 
   const updates = (notifications.data ?? []).slice(0, 4).map((note) => ({
     id: note.id,
-    title: note.message,
+    title: noticeText(t, note),
     time: relativeTime(note.created_at, language),
     to: note.case_id ? `/app/complaints/${note.case_id}` : undefined,
     unread: !note.read_at,
@@ -267,8 +275,8 @@ export function Notifications({ caseBase = "/app/complaints" }: { caseBase?: str
             <li key={note.id} className={cn("grid gap-3 rounded-civic-lg border bg-surface p-4 shadow-civic-sm sm:grid-cols-[auto_minmax(0,1fr)_auto] sm:items-center", note.read_at ? "border-line" : "border-ember/40")}>
               <span className={cn("grid size-11 place-items-center rounded-full", note.read_at ? "bg-secondary text-muted" : "bg-peach text-ember")} aria-hidden="true"><BellRing className="size-5" /></span>
               <div className="min-w-0">
-                <p className={cn("leading-snug", note.read_at ? "text-ink" : "font-semibold text-ink")}>{note.message}</p>
-                <ListenButton id={`note-${note.id}`} text={note.message} className="mt-2 w-fit" />
+                <p className={cn("leading-snug", note.read_at ? "text-ink" : "font-semibold text-ink")}>{noticeText(t, note)}</p>
+                <ListenButton id={`note-${note.id}`} text={noticeText(t, note)} className="mt-2 w-fit" />
                 <p className="mt-1 text-sm text-muted">
                   <When value={note.created_at} />
                   {complaint ? <> · {complaint.description}</> : null}

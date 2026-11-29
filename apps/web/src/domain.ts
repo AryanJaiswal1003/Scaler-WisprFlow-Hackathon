@@ -5,7 +5,7 @@ export type Capabilities = {
   schema_version: number
   intake: { languages: string[]; categories: string[]; location_sources: string[]; preference_languages: string[]; communication: string[] }
   evidence: { media_types: string[]; max_bytes: number }
-  voice: { simulation: { available: boolean; audio_processed: boolean; language: string }; text: { available: boolean }; live_voice: { available: boolean; reason?: string | null; provider?: VoiceProvider | null; model?: string | null; audio_processed?: boolean; max_audio_bytes?: number; requires_consent?: string[] }; local_voice: { available: boolean } }
+  voice: { simulation: { available: boolean; audio_processed: boolean; language: string }; text: { available: boolean }; live_voice: { available: boolean; reason?: string | null; provider?: VoiceProvider | null; model?: string | null; audio_processed?: boolean; max_audio_bytes?: number; requires_consent?: string[] }; local_voice: { available: boolean }; speech_output?: { available: boolean; provider?: string | null; languages?: string[] } }
   vision: { keyless_available: boolean; gemini_configured: boolean; live_verified: boolean }
   semantic_matching?: {
     provider: string
@@ -125,7 +125,7 @@ export type Policy = {
 export type Consent = { id: string; purpose: string; granted: boolean; policy_version: string; created_at: string }
 export type Preferences = { language: string; communication: string; slow_speech: boolean; supported_intake_languages: string[] }
 export type Memory = { id: string; key: string; value: string; expires_at: number | null }
-export type NotificationItem = { id: string; case_id: string | null; message: string; created_at: string; read_at: string | null }
+export type NotificationItem = { id: string; case_id: string | null; kind?: string | null; message: string; created_at: string; read_at: string | null }
 
 export type DataExportIndex = {
   schema_version: number

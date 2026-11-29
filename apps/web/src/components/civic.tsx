@@ -6,13 +6,16 @@ import {
   ArrowUp, Camera, CircleHelp, Construction, Droplets, Lamp, LoaderCircle, Mic, Recycle,
   Square, TrafficCone, Trash2, Volume2, VolumeX, Waves, Check, type LucideIcon,
 } from "lucide-react"
+import { useQuery } from "@tanstack/react-query"
 import { motion } from "motion/react"
-import { useCallback, useEffect, useRef, type ReactNode } from "react"
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { useTranslation } from "react-i18next"
 import { PromptInput, PromptInputActions, PromptInputTextarea } from "@/components/kit/prompt-input"
 import { cn } from "@/lib/utils"
 import { JOURNEY_STAGES } from "@/features/citizen/journey"
-import { recordVoiceConsent, say, useSpeak, useVoiceInput } from "@/services/voice"
+import { recordVoiceConsent, say, speechSourceFor, useSpeak, useVoiceInput, type SpeechSource } from "@/services/voice"
+import { api } from "@/services/api"
+import type { Capabilities } from "@/domain"
 import { voiceSession } from "@/features/report/voiceFirst"
 import { codeLabel } from "./form"
 import { relativeTime } from "@/features/report/human"
@@ -106,22 +109,44 @@ export function When({ value, className }: { value: string; className?: string }
  * Says a helper turn out loud once (voice-first). A new `turnKey` means a new
  * turn; `onSpoken` runs when the device finished saying it.
  */
+/** Whether the server can read this language aloud (Sarvam configured). */
+export function useSpeechServer(language: string | undefined): boolean {
+  const capabilities = useQuery({ queryKey: ["capabilities"], queryFn: () => api<Capabilities>("/api/v1/system/capabilities"), staleTime: 60_000 })
+  const output = capabilities.data?.voice.speech_output
+  return Boolean(output?.available && output.languages?.includes((language ?? "en").split("-")[0]))
+}
+
+/** Where this device gets a voice for the current language; null while checking. */
+export function useSpeechSource(): SpeechSource | null {
+  const { i18n } = useTranslation()
+  const server = useSpeechServer(i18n.resolvedLanguage)
+  const [source, setSource] = useState<SpeechSource | null>(null)
+  useEffect(() => {
+    let live = true
+    void speechSourceFor(i18n.resolvedLanguage, server).then((found) => { if (live) setSource(found) })
+    return () => { live = false }
+  }, [i18n.resolvedLanguage, server])
+  return source
+}
+
 export function SpeakOnce({ text, turnKey, enabled, onSpoken }: { text: string; turnKey: string; enabled: boolean; onSpoken?: () => void }) {
   const { i18n } = useTranslation()
+  const server = useSpeechServer(i18n.resolvedLanguage)
   const said = useRef("")
   const done = useRef(onSpoken)
   done.current = onSpoken
   useEffect(() => {
     if (!enabled || !text || said.current === turnKey) return
     said.current = turnKey
-    say(text, i18n.resolvedLanguage, (finished) => { if (finished) done.current?.() })
-  }, [enabled, i18n.resolvedLanguage, text, turnKey])
+    say(text, i18n.resolvedLanguage, (finished) => { if (finished) done.current?.() }, { server })
+  }, [enabled, i18n.resolvedLanguage, server, text, turnKey])
   return null
 }
 
 export function ListenButton({ id, text, className, tone = "light" }: { id: string; text: string; className?: string; tone?: "light" | "dark" }) {
   const { t, i18n } = useTranslation()
-  const { supported, speakingId, speak } = useSpeak(i18n.resolvedLanguage)
+  const server = useSpeechServer(i18n.resolvedLanguage)
+  const { supported, speakingId, speak } = useSpeak(i18n.resolvedLanguage, server)
   if (!supported || !text) return null
   const speaking = speakingId === id
   return (
@@ -167,9 +192,11 @@ type ComposerProps = {
   onVoiceSubmit?: (text: string) => void
   /** Each change starts listening without a tap (hands-free, after the helper spoke). */
   listenToken?: number
+  /** Only the big speak button, no text box (for steps answered by tapping a picture). */
+  voiceOnly?: boolean
 }
 
-export function VoiceComposer({ value, onChange, onSubmit, placeholder, label, serverVoice, policyVersion, signedIn = true, busy = false, disabled = false, onError, onPhoto, photoLabel, tone = "light", sendLabel, children, onVoiceSubmit, listenToken }: ComposerProps) {
+export function VoiceComposer({ value, onChange, onSubmit, placeholder, label, serverVoice, policyVersion, signedIn = true, busy = false, disabled = false, onError, onPhoto, photoLabel, tone = "light", sendLabel, children, onVoiceSubmit, listenToken, voiceOnly = false }: ComposerProps) {
   const { t, i18n } = useTranslation()
   const append = useCallback((text: string) => onChange([value.trim(), text.trim()].filter(Boolean).join(" ")), [onChange, value])
   const beforeStart = useCallback(async () => { if (signedIn) await recordVoiceConsent(policyVersion) }, [policyVersion, signedIn])
@@ -182,7 +209,7 @@ export function VoiceComposer({ value, onChange, onSubmit, placeholder, label, s
     beforeStart,
     onFinal: append,
     onError,
-    messages: { unavailable: t("c_voiceUnavailable"), failed: t("c_voiceFailed"), denied: t("c_voiceDenied") },
+    messages: { unavailable: t("c_voiceUnavailable"), failed: t("c_voiceFailed"), denied: t("c_voiceDenied"), blocked: t("c_voiceBrowserBlocked") },
     silenceMs: voiceFirst ? 1800 : undefined,
     onEnd: (heard) => {
       if (!onVoiceSubmit || busy || disabled) return
@@ -203,6 +230,7 @@ export function VoiceComposer({ value, onChange, onSubmit, placeholder, label, s
   const canSend = value.trim().length > 0 && !busy && !disabled
   const submitTyped = () => { if (!canSend) return; voiceSession.spoken = false; onSubmit() }
   const tapMic = () => { if (!voice.listening) typedBefore.current = value; void voice.toggle() }
+  if (voiceOnly && voice.engine === "none") return null
   const shown = voice.listening && voice.interim ? [value.trim(), voice.interim].filter(Boolean).join(" ") : value
   return (
     <div className="grid min-w-0 gap-2">
@@ -223,64 +251,68 @@ export function VoiceComposer({ value, onChange, onSubmit, placeholder, label, s
             </span>
             {voice.listening ? t("c_tapWhenDone") : voice.transcribing ? t("c_transcribing") : t("c_tapToSpeak")}
           </button>
-          <p role={voice.listening ? "status" : undefined} className={cn("text-center text-sm", dark ? "text-white/70" : "text-muted")}>{voice.listening ? t("c_listeningAuto") : t("c_orType")}</p>
+          <p role={voice.listening ? "status" : undefined} className={cn("text-center text-sm", dark ? "text-white/70" : "text-muted")}>{voice.listening ? t("c_listeningAuto") : voiceOnly ? t("c_orTapPicture") : t("c_orType")}</p>
         </div>
+      ) : voiceFirst ? (
+        <p className={cn("rounded-civic-lg px-4 py-3 text-sm font-semibold", dark ? "bg-white/10 text-[#fff6ec]" : "bg-peach text-ember-dark")}>{t("c_voiceNotHere")}</p>
       ) : null}
-      <PromptInput
-        value={shown}
-        onValueChange={onChange}
-        onSubmit={submitTyped}
-        isLoading={busy}
-        disabled={disabled}
-        className={cn(
-          "min-w-0 rounded-[1.75rem] border-2 p-2.5 shadow-civic-md transition",
-          dark ? "border-white/10 bg-composer-control text-white" : "border-line bg-surface",
-          voice.listening && "border-ember shadow-[0_0_0_6px_rgba(176,74,34,0.12)]",
-        )}
-      >
-        <PromptInputTextarea
-          aria-label={label}
-          placeholder={voice.listening ? t("c_listening") : placeholder}
-          readOnly={voice.listening}
-          className={cn("min-h-14 w-full min-w-0 px-3 py-2 text-[1.0625rem] leading-relaxed", dark ? "text-white placeholder:text-white/45" : "text-ink placeholder:text-muted/80")}
-        />
-        {children}
-        <PromptInputActions className="flex flex-wrap items-center justify-between gap-2 px-1 pt-2">
-          <div className="flex flex-wrap items-center gap-2">
-            {voice.engine !== "none" && !voiceFirst ? (
-              <button
-                type="button"
-                onClick={() => void voice.toggle()}
-                disabled={disabled || voice.transcribing}
-                aria-pressed={voice.listening}
-                className={cn(
-                  "inline-flex min-h-11 items-center gap-2 rounded-full px-4 font-semibold transition",
-                  voice.listening ? "bg-ember text-white" : dark ? "bg-white/12 text-white hover:bg-white/20" : "bg-peach text-ember-dark hover:bg-[#f8d6c0]",
-                )}
-              >
-                {voice.listening ? <Square className="size-4 fill-current" aria-hidden="true" /> : voice.transcribing ? <LoaderCircle className="size-5 animate-spin" aria-hidden="true" /> : <Mic className="size-5" aria-hidden="true" />}
-                {voice.listening ? t("c_stop") : t("c_speak")}
-              </button>
-            ) : null}
-            {onPhoto ? (
-              <button type="button" onClick={onPhoto} disabled={disabled} className={cn("inline-flex min-h-11 items-center gap-2 rounded-full px-4 font-semibold transition", dark ? "bg-white/12 text-white hover:bg-white/20" : "bg-secondary text-ink hover:bg-mist-deep")}>
-                <Camera className="size-5" aria-hidden="true" />
-                {photoLabel ?? t("c_photo")}
-              </button>
-            ) : null}
-          </div>
-          <button
-            type="button"
-            onClick={submitTyped}
-            disabled={!canSend}
-            aria-label={sendLabel ?? t("sendAnswer")}
-            className={cn("inline-flex min-h-11 items-center gap-2 rounded-full px-5 font-semibold transition disabled:opacity-40", dark ? "bg-white text-plum" : "bg-plum text-white hover:bg-plum-soft")}
-          >
-            {busy ? <LoaderCircle className="size-5 animate-spin" aria-hidden="true" /> : <ArrowUp className="size-5" aria-hidden="true" />}
-            {t("c_send")}
-          </button>
-        </PromptInputActions>
-      </PromptInput>
+      {voiceOnly ? null : (
+        <PromptInput
+          value={shown}
+          onValueChange={onChange}
+          onSubmit={submitTyped}
+          isLoading={busy}
+          disabled={disabled}
+          className={cn(
+            "min-w-0 rounded-[1.75rem] border-2 p-2.5 shadow-civic-md transition",
+            dark ? "border-white/10 bg-composer-control text-white" : "border-line bg-surface",
+            voice.listening && "border-ember shadow-[0_0_0_6px_rgba(176,74,34,0.12)]",
+          )}
+        >
+          <PromptInputTextarea
+            aria-label={label}
+            placeholder={voice.listening ? t("c_listening") : placeholder}
+            readOnly={voice.listening}
+            className={cn("min-h-14 w-full min-w-0 px-3 py-2 text-[1.0625rem] leading-relaxed", dark ? "text-white placeholder:text-white/45" : "text-ink placeholder:text-muted/80")}
+          />
+          {children}
+          <PromptInputActions className="flex flex-wrap items-center justify-between gap-2 px-1 pt-2">
+            <div className="flex flex-wrap items-center gap-2">
+              {voice.engine !== "none" && !voiceFirst ? (
+                <button
+                  type="button"
+                  onClick={() => void voice.toggle()}
+                  disabled={disabled || voice.transcribing}
+                  aria-pressed={voice.listening}
+                  className={cn(
+                    "inline-flex min-h-11 items-center gap-2 rounded-full px-4 font-semibold transition",
+                    voice.listening ? "bg-ember text-white" : dark ? "bg-white/12 text-white hover:bg-white/20" : "bg-peach text-ember-dark hover:bg-[#f8d6c0]",
+                  )}
+                >
+                  {voice.listening ? <Square className="size-4 fill-current" aria-hidden="true" /> : voice.transcribing ? <LoaderCircle className="size-5 animate-spin" aria-hidden="true" /> : <Mic className="size-5" aria-hidden="true" />}
+                  {voice.listening ? t("c_stop") : t("c_speak")}
+                </button>
+              ) : null}
+              {onPhoto ? (
+                <button type="button" onClick={onPhoto} disabled={disabled} className={cn("inline-flex min-h-11 items-center gap-2 rounded-full px-4 font-semibold transition", dark ? "bg-white/12 text-white hover:bg-white/20" : "bg-secondary text-ink hover:bg-mist-deep")}>
+                  <Camera className="size-5" aria-hidden="true" />
+                  {photoLabel ?? t("c_photo")}
+                </button>
+              ) : null}
+            </div>
+            <button
+              type="button"
+              onClick={submitTyped}
+              disabled={!canSend}
+              aria-label={sendLabel ?? t("sendAnswer")}
+              className={cn("inline-flex min-h-11 items-center gap-2 rounded-full px-5 font-semibold transition disabled:opacity-40", dark ? "bg-white text-plum" : "bg-plum text-white hover:bg-plum-soft")}
+            >
+              {busy ? <LoaderCircle className="size-5 animate-spin" aria-hidden="true" /> : <ArrowUp className="size-5" aria-hidden="true" />}
+              {t("c_send")}
+            </button>
+          </PromptInputActions>
+        </PromptInput>
+      )}
       {voice.listening && !voiceFirst ? (
         <p role="status" className={cn("flex items-center gap-2 px-3 text-sm font-semibold", dark ? "text-white/80" : "text-ember-dark")}>
           <span className="flex h-4 items-end gap-0.5" aria-hidden="true">

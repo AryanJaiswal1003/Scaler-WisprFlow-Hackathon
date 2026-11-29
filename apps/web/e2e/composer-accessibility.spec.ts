@@ -220,7 +220,7 @@ test("Hindi interface can start backend-backed report intake with localized prom
   await expect(page.locator("form").getByText("किस तरह की समस्या है?").first()).toBeVisible({ timeout: 30_000 })
   await expect(await chooseCategory(page, "गड्ढा")).toBeChecked()
   await page.getByRole("button", { name: "उत्तर भेजें" }).click()
-  await expect(page.locator("form").getByText("थोड़ा और बताइए? आपको क्या दिख रहा है, और कब से?")).toBeVisible({ timeout: 30_000 })
+  await expect(page.locator("form").getByText("क्या आप थोड़ा और बता सकते हैं? आपको क्या दिख रहा है, और यह कब से है?")).toBeVisible({ timeout: 30_000 })
   const answerBox = page.getByRole("textbox", { name: "आपका उत्तर" })
   await expect(answerBox).toBeVisible()
   await answerBox.fill("सड़क पर बड़ा गड्ढा है और पानी भरा है")

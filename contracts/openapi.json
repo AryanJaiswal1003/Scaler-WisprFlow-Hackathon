@@ -2206,8 +2206,18 @@
       },
       "VoiceSynthesisInput": {
         "properties": {
+          "language": {
+            "default": "en",
+            "enum": [
+              "en",
+              "hi",
+              "kn"
+            ],
+            "title": "Language",
+            "type": "string"
+          },
           "text": {
-            "maxLength": 5000,
+            "maxLength": 2500,
             "minLength": 1,
             "title": "Text",
             "type": "string"

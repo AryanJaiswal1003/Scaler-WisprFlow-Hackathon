@@ -9,7 +9,7 @@ import { Message, MessageContent } from "@/components/kit/message"
 import { StepIndicator } from "@/components/watermelon/step-indicator"
 import { cn } from "@/lib/utils"
 import { useAuth } from "../../auth"
-import { CategoryBadge, CategoryTiles, ListenButton, LoadingLine, SpeakOnce, VoiceComposer } from "../../components/civic"
+import { CategoryBadge, CategoryTiles, ListenButton, LoadingLine, SpeakOnce, useSpeechSource, VoiceComposer } from "../../components/civic"
 import { codeLabel, control } from "../../components/form"
 import { Button, CaptureList, Notice, RuleTrace } from "../../components/ui"
 import { DependencyView } from "../graph/DependencyView"
@@ -112,6 +112,7 @@ export function ReportPage() {
   const photoInput = useRef<HTMLInputElement>(null)
   const autoSent = useRef(false)
   const [voiceOn, setVoiceOn] = useVoiceReplies()
+  const speechSource = useSpeechSource()
   const [listenToken, setListenToken] = useState(0)
   // After "No, that is not the place", ask for the place in the usual way.
   const [placeRejected, setPlaceRejected] = useState(false)
@@ -198,6 +199,7 @@ export function ReportPage() {
             {t("c_voiceReplies")}: {voiceOn ? t("c_on") : t("c_off")}
           </button>
         </div>
+        {voiceOn && speechSource === "none" ? <p role="status" className="rounded-civic-lg bg-peach px-4 py-3 font-semibold text-ember-dark">{t("c_noVoiceForLanguage")}</p> : null}
         <StepIndicator steps={steps} current={current} label={t("c_reportProgress")} />
       </header>
 
@@ -244,7 +246,7 @@ export function ReportPage() {
                 text={helperTurn}
                 turnKey={`${data.id}:${thread.length}:${data.revision}:${placeRejected}:${Boolean(data.draft_id)}`}
                 enabled={voiceOn}
-                onSpoken={() => { if (voiceSession.spoken && canAnswer && pending !== "category") setListenToken((count) => count + 1) }}
+                onSpoken={() => { if (voiceSession.spoken && canAnswer) setListenToken((count) => count + 1) }}
               />
             </ChatContainerContent>
           </ChatContainerRoot>
@@ -269,6 +271,23 @@ export function ReportPage() {
                   </button>
                   <p className="text-[#fbe9da]">{t("c_orTypePlace")}</p>
                 </div>
+              ) : null}
+              {pending === "category" ? (
+                <VoiceComposer
+                  voiceOnly
+                  value=""
+                  onChange={() => undefined}
+                  onSubmit={() => undefined}
+                  onVoiceSubmit={submitAnswer}
+                  listenToken={listenToken}
+                  label={t("yourAnswer")}
+                  placeholder=""
+                  serverVoice={Boolean(capabilities.data?.voice.live_voice.available)}
+                  policyVersion={policy.data?.version}
+                  busy={sending}
+                  onError={setError}
+                  tone="dark"
+                />
               ) : null}
               {pending === "category" ? (
                 <div className="rounded-civic-lg bg-surface p-3 sm:p-4">
@@ -335,6 +354,10 @@ function DraftPanel({ draftId, userId, voiceOn = false, onSubmitted }: { draftId
   const [locating, setLocating] = useState(false)
   const [editingCategory, setEditingCategory] = useState(false)
   const [confirming, setConfirming] = useState(false)
+  const [voiceStep, setVoiceStep] = useState<"idle" | "askLocation" | "tapMap" | "askSend" | "declined">("idle")
+  const [voiceTurn, setVoiceTurn] = useState(0)
+  const [voiceRetry, setVoiceRetry] = useState(false)
+  const [voiceListen, setVoiceListen] = useState(0)
   const [sending, setSending] = useState(false)
   // Fields the citizen changed locally since the last save. When the server
   // copy moves on (a photo upload bumps the version) those edits are kept on
@@ -368,19 +391,42 @@ function DraftPanel({ draftId, userId, voiceOn = false, onSubmitted }: { draftId
     for (const key of Object.keys(patch) as (keyof Draft)[]) dirty.current.add(key)
     setForm(next)
     setConfirming(false)
-    void save(next)
+    return save(next)
   }
   function pick(latitude: number, longitude: number) {
     placePin({ latitude, longitude, location_source: locationSources.includes("user_selected") ? "user_selected" : current!.location_source ?? "manual", location_uncertainty_m: null })
   }
-  function locate() {
+  /** `onDone` hears whether the pin was placed and saved (used by the voice dialog). */
+  function locate(onDone?: (saved: boolean) => void) {
     setError("")
-    if (!navigator.geolocation) { setError(t("c_locationDenied")); return }
+    if (!navigator.geolocation) { setError(t("c_locationDenied")); onDone?.(false); return }
     setLocating(true)
     navigator.geolocation.getCurrentPosition((position) => {
       setLocating(false)
-      placePin({ latitude: position.coords.latitude, longitude: position.coords.longitude, location_source: locationSources.includes("gps") ? "gps" : "user_selected", location_uncertainty_m: position.coords.accuracy })
-    }, () => { setLocating(false); setError(t("c_locationDenied")) }, { enableHighAccuracy: true, timeout: 15000 })
+      void placePin({ latitude: position.coords.latitude, longitude: position.coords.longitude, location_source: locationSources.includes("gps") ? "gps" : "user_selected", location_uncertainty_m: position.coords.accuracy })
+        .then((record) => onDone?.(Boolean(record)))
+    }, () => { setLocating(false); setError(t("c_locationDenied")); onDone?.(false) }, { enableHighAccuracy: true, timeout: 15000 })
+  }
+  // Voice dialog on the review screen, after the read-back: pin by voice, then send by voice.
+  const asking = voiceStep === "askLocation" || voiceStep === "askSend"
+  const voiceQuestion = { idle: "", askLocation: t("c_vq_location"), tapMap: t("c_vq_tapMap"), askSend: t("c_vq_send"), declined: t("c_vq_changeOk") }[voiceStep]
+  function afterReadBack() {
+    if (voiceSession.spoken) setVoiceStep(missingMapPoint ? "askLocation" : "askSend")
+  }
+  function voiceAnswer(text: string) {
+    const reply = answerToPlace(text)
+    if (reply.kind === "place") { setVoiceRetry(true); setVoiceTurn((count) => count + 1); return }
+    setVoiceRetry(false)
+    if (voiceStep === "askLocation") {
+      if (reply.kind === "no") { setVoiceStep("tapMap"); return }
+      setVoiceStep("idle")
+      locate((saved) => { if (saved) setVoiceStep("askSend") })
+    } else if (voiceStep === "askSend") {
+      if (reply.kind === "no") { setVoiceStep("declined"); return }
+      // A spoken yes after hearing the full read-back is the citizen's explicit approval.
+      setVoiceStep("idle")
+      void approveAndSend()
+    }
   }
   async function save(next: Draft | null = form): Promise<Draft | null> {
     if (!next) return saved ?? null
@@ -437,7 +483,7 @@ function DraftPanel({ draftId, userId, voiceOn = false, onSubmitted }: { draftId
         const spoken = `${t("c_readBackTitle")}. ${understood} ${t("c_readBackAsk")}`
         return (
           <section className="grid gap-2 rounded-civic-lg bg-peach/60 p-4" aria-labelledby="read-back-title">
-            <SpeakOnce text={spoken} turnKey={draftId} enabled={voiceOn} />
+            <SpeakOnce text={spoken} turnKey={draftId} enabled={voiceOn} onSpoken={afterReadBack} />
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h3 id="read-back-title" className="type-label text-plum">{t("c_readBackTitle")}</h3>
               <ListenButton id="read-back" text={spoken} />
@@ -447,6 +493,34 @@ function DraftPanel({ draftId, userId, voiceOn = false, onSubmitted }: { draftId
           </section>
         )
       })() : null}
+
+      {voiceStep !== "idle" ? (
+        <section className="dusk-deep grain grid gap-3 rounded-civic-lg p-4 text-[#fff6ec]" aria-live="polite">
+          <SpeakOnce
+            text={voiceRetry ? `${t("c_vq_yesNo")} ${voiceQuestion}` : voiceQuestion}
+            turnKey={`${draftId}:${voiceStep}:${voiceTurn}`}
+            enabled={voiceOn}
+            onSpoken={() => { if (asking) setVoiceListen((count) => count + 1) }}
+          />
+          <p className="type-card">{voiceRetry ? `${t("c_vq_yesNo")} ${voiceQuestion}` : voiceQuestion}</p>
+          {asking ? (
+            <VoiceComposer
+              voiceOnly
+              value=""
+              onChange={() => undefined}
+              onSubmit={() => undefined}
+              onVoiceSubmit={voiceAnswer}
+              listenToken={voiceListen}
+              label={t("yourAnswer")}
+              placeholder=""
+              serverVoice={Boolean(capabilities.data?.voice.live_voice.available)}
+              busy={sending || locating}
+              onError={setError}
+              tone="dark"
+            />
+          ) : null}
+        </section>
+      ) : null}
 
       <div className="grid gap-2">
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -474,7 +548,7 @@ function DraftPanel({ draftId, userId, voiceOn = false, onSubmitted }: { draftId
             {missingMapPoint ? null : <span className="inline-flex items-center gap-1.5 text-sm font-semibold text-forest"><CircleCheck className="size-4" aria-hidden="true" />{t("c_locationSet")}</span>}
           </div>
           <p className="text-sm text-muted">{t("c_mapPinHint")}</p>
-          <button type="button" onClick={locate} disabled={locating} className="inline-flex min-h-12 items-center justify-center gap-2 rounded-full bg-peach px-5 font-semibold text-ember-dark hover:bg-[#f8d6c0]">
+          <button type="button" onClick={() => locate()} disabled={locating} className="inline-flex min-h-12 items-center justify-center gap-2 rounded-full bg-peach px-5 font-semibold text-ember-dark hover:bg-[#f8d6c0]">
             {locating ? <LoaderCircle className="size-5 animate-spin" aria-hidden="true" /> : <LocateFixed className="size-5" aria-hidden="true" />}
             {locating ? t("c_locating") : t("c_useMyLocation")}
           </button>

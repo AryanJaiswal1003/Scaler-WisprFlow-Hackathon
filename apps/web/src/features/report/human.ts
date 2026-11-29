@@ -84,3 +84,9 @@ export function humanThread(raw: readonly ThreadMessage[], options: { category?:
   }
   return thread
 }
+
+/** Translation key for a notice kind such as "resolution.check.reminder"; null keeps the stored text. */
+export function noticeKey(kind: string | null | undefined): string | null {
+  if (!kind || !/^[a-z_]+(\.[a-z_]+)*$/.test(kind)) return null
+  return `c_note_${kind.replace(/\./g, "_")}`
+}

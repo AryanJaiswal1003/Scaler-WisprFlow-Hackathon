@@ -225,6 +225,18 @@
       "available": true,
       "language": "en"
     },
+    "speech_output": {
+      "available": false,
+      "languages": [
+        "en",
+        "hi",
+        "kn"
+      ],
+      "provider": null,
+      "requires_consent": [
+        "EXTERNAL_SPEECH_PROCESSING"
+      ]
+    },
     "text": {
       "available": true
     }

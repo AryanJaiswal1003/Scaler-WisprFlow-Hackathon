@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react"
-import { api } from "./api"
+import { api, apiBlob } from "./api"
+import { latestGranted, type Consent } from "../domain"
 
 export type VoiceEngine = "server" | "browser" | "none"
 
@@ -38,8 +39,20 @@ function recognitionConstructor(): RecognitionConstructor | null {
   return scope.SpeechRecognition ?? scope.webkitSpeechRecognition ?? null
 }
 
+/**
+ * Some browsers (Brave, some privacy builds) ship the Web Speech API without a
+ * working speech service, so recognition fails with a "network" error. After
+ * that failure the browser is not offered for speech again in this page load.
+ */
+export function browserSpeechUsable({ hasApi, failed }: { hasApi: boolean; failed: boolean }) {
+  return hasApi && !failed
+}
+
+/** Set once the browser's speech service failed in this page load. */
+let browserSpeechFailed = false
+
 export function browserRecognitionSupported() {
-  return recognitionConstructor() !== null
+  return browserSpeechUsable({ hasApi: recognitionConstructor() !== null, failed: browserSpeechFailed })
 }
 
 type VoiceInputOptions = {
@@ -50,7 +63,7 @@ type VoiceInputOptions = {
   /** Final text to append to the answer box. */
   onFinal: (text: string) => void
   onError: (message: string) => void
-  messages: { unavailable: string; failed: string; denied: string }
+  messages: { unavailable: string; failed: string; denied: string; blocked?: string }
   /** Stop by itself after this much quiet once something was said (voice-first, hands-free). */
   silenceMs?: number
   /** Called when a listening session ends, with everything heard in it. */
@@ -133,6 +146,12 @@ export function useVoiceInput({ serverAvailable, language, beforeStart, onFinal,
     }
     recognition.onerror = (event) => {
       if (event.error === "aborted" || event.error === "no-speech") return
+      if (event.error === "network") {
+        // The browser has no working speech service (Brave, some privacy builds): stop offering it.
+        browserSpeechFailed = true
+        callbacks.current.onError(messages.blocked ?? messages.failed)
+        return
+      }
       callbacks.current.onError(event.error === "not-allowed" || event.error === "service-not-allowed" ? messages.denied : messages.failed)
     }
     recognition.onend = () => {
@@ -146,7 +165,7 @@ export function useVoiceInput({ serverAvailable, language, beforeStart, onFinal,
     recognition.start()
     setListening(true)
     arm(false)
-  }, [arm, finish, language, messages.denied, messages.failed, messages.unavailable])
+  }, [arm, finish, language, messages.blocked, messages.denied, messages.failed, messages.unavailable])
 
   const startServer = useCallback(async () => {
     if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") throw new Error(messages.unavailable)
@@ -246,51 +265,124 @@ export function pickVoice(voices: readonly SpeechSynthesisVoice[], lang: string)
   return loose.find((voice) => NATURAL_VOICE.test(voice.name)) ?? loose[0]
 }
 
-/**
- * Speak a helper turn without interrupting what is already being said, so a
- * reply and the read-back that follows it are heard in order.
- */
-export function say(text: string, language: string | undefined, onDone?: (finished: boolean) => void) {
-  if (typeof window === "undefined" || !("speechSynthesis" in window) || !text.trim()) { onDone?.(false); return }
-  const utterance = new SpeechSynthesisUtterance(text)
-  utterance.lang = speechLocale(language)
-  utterance.rate = 0.92
-  const voice = pickVoice(window.speechSynthesis.getVoices(), utterance.lang)
-  if (voice) utterance.voice = voice
-  utterance.onend = () => onDone?.(true)
-  utterance.onerror = () => onDone?.(false)
-  window.speechSynthesis.speak(utterance)
+/** Text as a voice should say it: the emergency number 112 is said "one one two". */
+export function speakable(text: string): string {
+  return text.replace(/(?<!\d)112(?!\d)/g, "1 1 2")
 }
 
-export function useSpeak(language?: string) {
-  const supported = typeof window !== "undefined" && "speechSynthesis" in window
+/** The device's voices; Chrome fills the list a moment after page load. */
+function deviceVoices(): Promise<SpeechSynthesisVoice[]> {
+  if (typeof window === "undefined" || !("speechSynthesis" in window)) return Promise.resolve([])
+  const now = window.speechSynthesis.getVoices()
+  if (now.length > 0) return Promise.resolve(now)
+  return new Promise((resolve) => {
+    const done = () => resolve(window.speechSynthesis.getVoices())
+    window.speechSynthesis.addEventListener?.("voiceschanged", done, { once: true })
+    setTimeout(done, 1000)
+  })
+}
+
+/** Where speech for this language comes from on this device. */
+export type SpeechSource = "device" | "server" | "none"
+
+export async function speechSourceFor(language: string | undefined, serverAvailable: boolean): Promise<SpeechSource> {
+  if (pickVoice(await deviceVoices(), speechLocale(language))) return "device"
+  return serverAvailable ? "server" : "none"
+}
+
+type SayOptions = { server?: boolean; interrupt?: boolean }
+
+let serverQueue: Promise<unknown> = Promise.resolve()
+let serverAudio: HTMLAudioElement | null = null
+let speechGeneration = 0
+
+/** Stop whatever is being said, on the device or from the server. */
+export function stopSpeaking() {
+  speechGeneration += 1
+  if (typeof window !== "undefined" && "speechSynthesis" in window) window.speechSynthesis.cancel()
+  serverAudio?.pause()
+  serverAudio = null
+}
+
+async function playFromServer(text: string, language: string | undefined, generation: number): Promise<boolean> {
+  if (generation !== speechGeneration) return false
+  try {
+    const blob = await apiBlob("/api/v1/voice/synthesize", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text: speakable(text), language: (language ?? "en").split("-")[0] }) })
+    if (generation !== speechGeneration) return false
+    const url = URL.createObjectURL(blob)
+    const audio = new Audio(url)
+    serverAudio = audio
+    return await new Promise<boolean>((resolve) => {
+      const end = (finished: boolean) => { URL.revokeObjectURL(url); if (serverAudio === audio) serverAudio = null; resolve(finished) }
+      audio.onended = () => end(true)
+      audio.onerror = () => end(false)
+      audio.onpause = () => { if (!audio.ended) end(false) }
+      audio.play().catch(() => end(false))
+    })
+  } catch {
+    return false
+  }
+}
+
+/**
+ * Say text out loud. Uses a device voice for the language when the phone has
+ * one, otherwise the server's voice (Sarvam) when it is available. Never reads
+ * Hindi or Kannada in a voice of another language. Without `interrupt`, it
+ * waits for what is already being said, so a reply and the read-back after it
+ * are heard in order.
+ */
+export function say(text: string, language: string | undefined, onDone?: (finished: boolean) => void, options: SayOptions = {}) {
+  if (typeof window === "undefined" || !text.trim()) { onDone?.(false); return }
+  if (options.interrupt) stopSpeaking()
+  const generation = speechGeneration
+  const lang = speechLocale(language)
+  void deviceVoices().then((voices) => {
+    if (generation !== speechGeneration) { onDone?.(false); return }
+    const voice = pickVoice(voices, lang)
+    if (voice && "speechSynthesis" in window) {
+      const utterance = new SpeechSynthesisUtterance(speakable(text))
+      utterance.lang = lang
+      utterance.rate = 0.92
+      try { utterance.voice = voice } catch { /* the language tag still selects a voice */ }
+      utterance.onend = () => onDone?.(true)
+      utterance.onerror = () => onDone?.(false)
+      window.speechSynthesis.speak(utterance)
+      return
+    }
+    if (options.server) {
+      serverQueue = serverQueue.then(() => playFromServer(text, language, generation)).then((finished) => onDone?.(finished))
+      return
+    }
+    onDone?.(false)
+  })
+}
+
+export function useSpeak(language?: string, server = false) {
+  const supported = typeof window !== "undefined" && ("speechSynthesis" in window || server)
   const [speakingId, setSpeakingId] = useState<string | null>(null)
-  useEffect(() => () => { if (supported) window.speechSynthesis.cancel() }, [supported])
+  // Only stop speech this button started; buttons come and go as the chat re-renders.
+  const mine = useRef(false)
+  useEffect(() => () => { if (mine.current) stopSpeaking() }, [])
   const speak = useCallback((id: string, text: string) => {
     if (!supported) return
-    window.speechSynthesis.cancel()
-    if (speakingId === id) { setSpeakingId(null); return }
-    const utterance = new SpeechSynthesisUtterance(text)
-    utterance.lang = speechLocale(language)
-    utterance.rate = 0.92
-    const voice = pickVoice(window.speechSynthesis.getVoices(), utterance.lang)
-    if (voice) utterance.voice = voice
-    utterance.onend = () => setSpeakingId(null)
-    utterance.onerror = () => setSpeakingId(null)
+    if (speakingId === id) { stopSpeaking(); mine.current = false; setSpeakingId(null); return }
+    mine.current = true
     setSpeakingId(id)
-    window.speechSynthesis.speak(utterance)
-  }, [language, speakingId, supported])
+    say(text, language, () => { mine.current = false; setSpeakingId((current) => (current === id ? null : current)) }, { interrupt: true, server })
+  }, [language, server, speakingId, supported])
   return { supported, speakingId, speak }
 }
 
-/** Shared consent step for the microphone (both engines send audio off-device). */
-const consentRecorded = new Set<string>()
-
+/**
+ * Shared consent step for the microphone (both engines send audio off-device).
+ * Asks the server what is currently granted, so a withdrawal is respected and a
+ * tap does not add a new consent row when consent is already in place.
+ */
 export async function recordVoiceConsent(policyVersion: string | undefined) {
-  // Once per policy version per page load, not a new consent row on every tap.
-  if (!policyVersion || consentRecorded.has(policyVersion)) return
+  if (!policyVersion) return
+  const consents = await api<Consent[]>("/api/v1/users/me/consents")
   for (const purpose of ["MICROPHONE_PROCESSING", "EXTERNAL_SPEECH_PROCESSING"]) {
+    if (latestGranted(consents, purpose)) continue
     await api("/api/v1/users/me/consents", { method: "POST", body: JSON.stringify({ purpose, granted: true, policy_version: policyVersion }) })
   }
-  consentRecorded.add(policyVersion)
 }

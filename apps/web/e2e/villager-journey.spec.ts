@@ -153,7 +153,7 @@ test("a Hindi speaker can report in Hindi and the category is understood", async
   await page.getByRole("textbox", { name: "समस्या दर्ज करें" }).fill("हमारी गली में तीन दिन से कचरा नहीं उठाया गया, बहुत बदबू है")
   await page.getByRole("button", { name: "उत्तर भेजें" }).click()
   await page.waitForURL(/\/app\/report\//, { timeout: 30_000 })
-  await expect(page.getByText("समझ गए, यह इस बारे में है:")).toBeVisible({ timeout: 20_000 })
+  await expect(page.getByText("समझ गया। समस्या:")).toBeVisible({ timeout: 20_000 })
   await expect(page.getByRole("button", { name: "सुनें" }).first()).toBeVisible()
   await expect(page.locator("[aria-current=step]")).toContainText("कहाँ")
   await page.screenshot({ path: path.join(shots, "05-hindi-report.png"), fullPage: true })

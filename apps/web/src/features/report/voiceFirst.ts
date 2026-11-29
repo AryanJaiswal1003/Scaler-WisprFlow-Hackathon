@@ -1,6 +1,7 @@
 // Voice-first helpers: the helper speaks its replies, listens again when the
 // person is talking rather than typing, and understands a spoken yes or no.
 import { useCallback, useState } from "react"
+import { stopSpeaking } from "../../services/voice"
 
 const YES = new Set(["yes", "yeah", "yep", "yup", "correct", "right", "ok", "okay", "haan", "han", "ha", "haa", "ji", "sahi", "theek", "haudu", "howdu", "houdu", "sari", "हाँ", "हां", "जी", "सही", "ठीक", "ಹೌದು", "ಸರಿ"])
 const NO = new Set(["no", "nope", "nahi", "nahin", "nai", "नहीं", "नही", "ना", "illa", "alla", "ಇಲ್ಲ", "ಅಲ್ಲ"])
@@ -55,7 +56,7 @@ export function useVoiceReplies(): [boolean, (on: boolean) => void] {
     setOn(next)
     const store = localStore()
     if (store) writeVoiceReplies(store, next)
-    if (!next && typeof window !== "undefined" && "speechSynthesis" in window) window.speechSynthesis.cancel()
+    if (!next) stopSpeaking()
   }, [])
   return [on, change]
 }

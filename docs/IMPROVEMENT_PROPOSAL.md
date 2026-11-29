@@ -111,9 +111,11 @@ Found by walking the report flow as a first-time user: the helper was a letter "
 | VF-3 | Hands-free loop: helper speaks → listens → helper speaks, until the review screen | ✅ |
 | VF-4 | A spoken or typed "yes / haan / ಹೌದು" or "no / nahi / ಇಲ್ಲ" answers "Is that the place?"; "no" is never saved as the place, and "no, near the temple" keeps the place | ✅ |
 | VF-5 | The review read-back and the thank-you after sending are spoken; each update has a Listen button | ✅ |
-| VF-6 | Category tiles (shown only when the first sentence was not understood) still need a tap | 🔜 |
-| VF-7 | Sending the complaint still needs a tap on "Yes, send my complaint" on purpose: it is the citizen's explicit approval | — |
-| VF-8 | Speech output uses the device's voices; there is no server text-to-speech provider, so Kannada depends on the phone having a Kannada voice | 🔜 |
+| VF-6 | The category step can be answered by voice (the words are understood by the same keyword table); tiles stay for tapping | ✅ |
+| VF-7 | Review by voice: after the spoken read-back, Sahayak asks to use the phone's location, then "Shall I send your complaint now?". A spoken yes is the explicit approval and runs the same approve-and-send path as the buttons; "no" leaves it unsent | ✅ |
+| VF-8 | Phones without a Hindi or Kannada voice: Sarvam text-to-speech through the API when `SARVAM_API_KEY` is set (consent-gated); otherwise a notice explains the silence instead of reading in a wrong-language voice | ✅ (Sarvam live call not verified; no key) |
+| VF-9 | Brave and other browsers without a speech service: detected at the first failure, then the big button is replaced by a plain "use Chrome or type" notice | ✅ |
+| VF-10 | Updates are said in the person's language (the API now returns each notice's kind) | ✅ |
 
 ## 6. Enhancements (product)
 
@@ -124,4 +126,4 @@ Found by walking the report flow as a first-time user: the helper was a letter "
 | EN-3 | WhatsApp/SMS status updates (needs provider) | 🔜 |
 | EN-4 | Offline draft queue (PWA) for poor connectivity | 🔜 |
 | EN-5 | Ward-level public progress board | 🔜 |
-| EN-6 | Kannada/Hindi native-speaker review of strings | 🔜 |
+| EN-6 | Kannada/Hindi native-speaker review of strings | Partly: an independent review pass fixed 94 strings (wrong meaning, grammar, Sahayak's gender, button names, register). `docs/translation-review.csv` is ready for a native speaker, which is still required |

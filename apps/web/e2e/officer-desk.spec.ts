@@ -42,7 +42,7 @@ test("an officer sees each job with a plain next step and can open it", async ({
   const card = page.getByRole("listitem").filter({ hasText: description }).first()
   await expect(card).toBeVisible({ timeout: 30_000 })
   await expect(card.getByText("Streetlight", { exact: true })).toBeVisible()
-  await expect(card.getByText(/press Acknowledge|starts after/i)).toBeVisible()
+  await expect(card.getByText(/Acknowledge this task|starts after/i)).toBeVisible()
   await page.screenshot({ path: path.join(shots, "08-officer-desk.png"), fullPage: false })
 
   await page.getByRole("tab", { name: /^Done/ }).click()

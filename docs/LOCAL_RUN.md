@@ -31,10 +31,23 @@ NAGARSUNO_PLAYWRIGHT_EXECUTABLE="/Applications/Brave Browser.app/Contents/MacOS/
 
 ## Voice
 
-Without a server speech provider (Deepgram / Wispr Flow keys), the Speak button uses the
-browser's own speech recognition in en-IN, hi-IN or kn-IN. In Chrome-based browsers that
-sends audio to Google; the UI says so under the composer. Every assistant question also has a
-"Listen" button that reads it aloud with the device voice.
+The report flow is voice first. "Tap and speak" listens, sends the words after a short
+pause, and Sahayak answers out loud and listens again. At review it asks to use the phone's
+location and then whether to send; a spoken "yes" after the read-back is the citizen's
+approval.
+
+- Listening: Deepgram or Wispr Flow when their keys are set, otherwise the browser's own
+  recognition in en-IN, hi-IN or kn-IN. In Chrome that sends audio to Google, and the UI
+  says so. Brave and some privacy browsers have no working speech service; the app detects
+  the failure and asks people to use Chrome or type.
+- Speaking: the phone's own voice for the language. If the phone has none (common for
+  Kannada) and `SARVAM_API_KEY` is set, the API reads the text with Sarvam
+  (`POST /api/v1/voice/synthesize`, needs EXTERNAL_SPEECH_PROCESSING consent). Without
+  either, the report screen says the phone has no voice for the language.
+- Real-phone check: `docs/VOICE_DEVICE_TEST.md`.
+- Language review: `npx tsx scripts/export-translations.ts` (in `apps/web`) writes
+  `docs/translation-review.csv` with English, Hindi and Kannada side by side for a native
+  speaker.
 
 ## Environment safety
 
