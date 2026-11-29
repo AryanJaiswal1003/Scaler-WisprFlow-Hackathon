@@ -847,3 +847,26 @@ def test_demo_login_capabilities_and_assigned_case_read(client, monkeypatch):
     assert visible["issue"]["location"] == "Demonstration market" and visible["tasks"][0]["assigned_to"] == directory[0]["id"]
     monkeypatch.setenv("APP_ENV", "production")
     assert client.post("/api/v1/auth/demo", json={"persona": "citizen"}).status_code == 404
+
+def test_valid_refreshes_are_never_throttled_but_invalid_ones_are(client):
+    # Many people share one carrier-NAT IP; routine session refreshes must not
+    # lock them out. Only guesses with invalid refresh tokens are limited.
+    import time
+    from app.main import digest, secret
+    login = client.post("/api/v1/auth/demo", json={"persona": "citizen"})
+    assert login.status_code == 200
+    refresh_token = login.json()["refresh_token"]
+    for _ in range(30):
+        rotated = client.post("/api/v1/auth/refresh", json={"refresh_token": refresh_token})
+        assert rotated.status_code == 200, rotated.text
+        refresh_token = rotated.json()["refresh_token"]
+    for _ in range(20):
+        assert client.post("/api/v1/auth/refresh", json={"refresh_token": "y" * 40}).status_code == 401
+    assert client.post("/api/v1/auth/refresh", json={"refresh_token": "y" * 40}).status_code == 429
+    still_valid = client.post("/api/v1/auth/refresh", json={"refresh_token": refresh_token})
+    assert still_valid.status_code == 200, still_valid.text
+
+def test_successful_logins_do_not_consume_the_failure_budget(client):
+    client.post("/api/v1/auth/register", json={"email": "budget@example.com", "password": "test-password-123"})
+    for _ in range(25):
+        assert client.post("/api/v1/auth/login", json={"email": "budget@example.com", "password": "test-password-123"}).status_code == 200

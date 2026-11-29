@@ -9,13 +9,13 @@
     "lifecycle": "ASSIGNED",
     "physical_resolution_established": false
   },
-  "draft_id": "12b2d130-8ed7-4136-9af0-7fe727ed8cb8",
+  "draft_id": "d7fa092f-5761-498a-b0b1-d4cfe8387395",
   "evidence_ids": [],
   "external_submission": false,
-  "id": "911fb970-7abb-4395-b142-67f562494ba2",
+  "id": "47bfceee-25c3-486b-a494-f9c6032e0fc3",
   "issue": {
     "category": "pothole",
-    "id": "c4070a2e-d016-4b76-a7bd-820209419a34",
+    "id": "7354ffb9-d72d-4fe2-ba7d-07d669d15884",
     "latitude": 12.9716,
     "location": "Bengaluru contract example",
     "location_source": "user_selected",
@@ -155,7 +155,7 @@
       "agency": "BWSSB water/sewerage service division",
       "assigned_to": null,
       "depends_on": null,
-      "id": "01b65f5a-df66-4fba-9bb9-7663f4c5d010",
+      "id": "5a101fea-d216-4095-a1c8-a7448891f3ab",
       "key": "water",
       "status": "READY"
     },
@@ -164,7 +164,7 @@
       "agency": "BBMP Road Infrastructure / relevant Bengaluru city corporation road authority",
       "assigned_to": null,
       "depends_on": "water",
-      "id": "78a20e15-261c-4a67-b86a-284c07a542e4",
+      "id": "e5a74c56-87d6-42f1-8fc5-dc91421fc702",
       "key": "road",
       "status": "BLOCKED_BY_DEPENDENCY"
     }

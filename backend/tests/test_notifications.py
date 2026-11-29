@@ -136,7 +136,17 @@ def test_case_stream_ends_if_access_is_lost_during_connection(client, monkeypatc
     assert "event: case.activity" in stream.text and "event: access.revoked" in stream.text
 
 
-def test_streams_ignore_access_tokens_in_query_strings(client):
+def test_streams_ignore_access_tokens_in_query_strings(client, monkeypatch):
+    from contextlib import contextmanager
+    import app.main as main
+    @contextmanager
+    def session_factory():
+        dependency = app.dependency_overrides[session]()
+        try: yield next(dependency)
+        finally: dependency.close()
+    monkeypatch.setattr(main, "SessionLocal", session_factory)
+    monkeypatch.setattr(main, "STREAM_DURATION_SECONDS", 0.05)
+    monkeypatch.setattr(main, "STREAM_POLL_SECONDS", 0.01)
     owner = auth(client, "stream-query-token-owner@example.com")
     token = owner["Authorization"].split()[1]
     case_id = create_case(client, owner)

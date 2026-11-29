@@ -1,0 +1,261 @@
+// Citizen-facing building blocks for NagarSuno's "Dusk" design system.
+// Built on prompt-kit (PromptInput) and Watermelon UI (StepIndicator) and
+// written for first-time, low-literacy users: big targets, an icon on every
+// choice, labelled buttons (never icon-only), and voice everywhere.
+import {
+  ArrowUp, Camera, CircleHelp, Construction, Droplets, Lamp, LoaderCircle, Mic, Recycle,
+  Square, TrafficCone, Trash2, Volume2, VolumeX, Waves, Check, type LucideIcon,
+} from "lucide-react"
+import { motion } from "motion/react"
+import { useCallback, type ReactNode } from "react"
+import { useTranslation } from "react-i18next"
+import { PromptInput, PromptInputActions, PromptInputTextarea } from "@/components/kit/prompt-input"
+import { cn } from "@/lib/utils"
+import { JOURNEY_STAGES } from "@/features/citizen/journey"
+import { recordVoiceConsent, useSpeak, useVoiceInput } from "@/services/voice"
+import { codeLabel } from "./form"
+
+export const CATEGORY_ICONS: Record<string, LucideIcon> = {
+  pothole: TrafficCone,
+  road_damage: Construction,
+  water_leak: Droplets,
+  waterlogging: Waves,
+  drainage: Recycle,
+  sewage: Droplets,
+  garbage: Trash2,
+  streetlight: Lamp,
+  other: CircleHelp,
+}
+
+const CATEGORY_TINTS: Record<string, string> = {
+  pothole: "bg-[#fbe6d8] text-[#8f3a19]",
+  road_damage: "bg-[#f4e3cf] text-[#7a4a14]",
+  water_leak: "bg-[#dfeaf3] text-[#1f4f73]",
+  waterlogging: "bg-[#dde8f0] text-[#22506e]",
+  drainage: "bg-[#e4ece0] text-[#2f5b3f]",
+  sewage: "bg-[#e8e2ef] text-[#5a4473]",
+  garbage: "bg-[#e7ecdc] text-[#475c22]",
+  streetlight: "bg-[#fbf0c9] text-[#7a5a05]",
+  other: "bg-[#efe7df] text-[#4a3036]",
+}
+
+export function CategoryBadge({ category, className }: { category?: string | null; className?: string }) {
+  const { t } = useTranslation()
+  if (!category) return null
+  const Icon = CATEGORY_ICONS[category] ?? CircleHelp
+  return (
+    <span className={cn("inline-flex min-h-8 items-center gap-1.5 rounded-full px-3 text-sm font-semibold", CATEGORY_TINTS[category] ?? CATEGORY_TINTS.other, className)}>
+      <Icon className="size-4" aria-hidden="true" />
+      {codeLabel(t, "category", category)}
+    </span>
+  )
+}
+
+export function CategoryTiles({ categories, value, onChange, name = "category", legend }: { categories: string[]; value: string; onChange: (category: string) => void; name?: string; legend: string }) {
+  const { t } = useTranslation()
+  return (
+    <fieldset className="grid gap-3">
+      <legend className="type-label mb-3 text-ink">{legend}</legend>
+      <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
+        {categories.map((category) => {
+          const Icon = CATEGORY_ICONS[category] ?? CircleHelp
+          const selected = value === category
+          return (
+            <label
+              key={category}
+              className={cn(
+                "group relative flex min-h-28 cursor-pointer flex-col items-start justify-between gap-3 rounded-civic-lg border-2 bg-surface p-3.5 shadow-civic-sm transition",
+                "has-[:focus-visible]:outline has-[:focus-visible]:outline-3 has-[:focus-visible]:outline-ember/60",
+                selected ? "border-plum shadow-civic-md" : "border-transparent hover:border-interactive-border",
+              )}
+            >
+              <input className="sr-only" type="radio" name={name} value={category} checked={selected} onChange={() => onChange(category)} />
+              <span className={cn("grid size-11 place-items-center rounded-2xl", CATEGORY_TINTS[category] ?? CATEGORY_TINTS.other)}>
+                <Icon className="size-6" aria-hidden="true" />
+              </span>
+              <span className="grid gap-0.5">
+                <span className="text-base font-semibold leading-tight text-ink">{codeLabel(t, "category", category)}</span>
+                <span className="text-sm leading-snug text-muted">{t(`c_cathint_${category}`, { defaultValue: "" })}</span>
+              </span>
+              {selected ? (
+                <motion.span layoutId={`${name}-check`} className="absolute right-3 top-3 grid size-7 place-items-center rounded-full bg-plum text-white" aria-hidden="true">
+                  <Check className="size-4" />
+                </motion.span>
+              ) : null}
+            </label>
+          )
+        })}
+      </div>
+    </fieldset>
+  )
+}
+
+/** "Listen" button that reads a question aloud in the interface language. */
+export function ListenButton({ id, text, className, tone = "light" }: { id: string; text: string; className?: string; tone?: "light" | "dark" }) {
+  const { t, i18n } = useTranslation()
+  const { supported, speakingId, speak } = useSpeak(i18n.resolvedLanguage)
+  if (!supported || !text) return null
+  const speaking = speakingId === id
+  return (
+    <button
+      type="button"
+      onClick={() => speak(id, text)}
+      className={cn(
+        "inline-flex min-h-9 items-center gap-1.5 rounded-full px-3 text-sm font-semibold transition",
+        tone === "dark" ? "bg-white/12 text-white hover:bg-white/20" : "bg-secondary text-ink hover:bg-peach",
+        className,
+      )}
+      aria-pressed={speaking}
+    >
+      {speaking ? <VolumeX className="size-4" aria-hidden="true" /> : <Volume2 className="size-4" aria-hidden="true" />}
+      {speaking ? t("c_stopReading") : t("c_listen")}
+    </button>
+  )
+}
+
+type ComposerProps = {
+  value: string
+  onChange: (value: string) => void
+  onSubmit: () => void
+  placeholder: string
+  /** Accessible name of the text box. */
+  label: string
+  serverVoice: boolean
+  policyVersion?: string
+  /** Record consent before opening the mic (false on the public landing page). */
+  signedIn?: boolean
+  busy?: boolean
+  disabled?: boolean
+  onError: (message: string) => void
+  onPhoto?: () => void
+  photoLabel?: string
+  tone?: "light" | "dark"
+  sendLabel?: string
+  children?: ReactNode
+}
+
+export function VoiceComposer({ value, onChange, onSubmit, placeholder, label, serverVoice, policyVersion, signedIn = true, busy = false, disabled = false, onError, onPhoto, photoLabel, tone = "light", sendLabel, children }: ComposerProps) {
+  const { t, i18n } = useTranslation()
+  const append = useCallback((text: string) => onChange([value.trim(), text.trim()].filter(Boolean).join(" ")), [onChange, value])
+  const beforeStart = useCallback(async () => { if (signedIn) await recordVoiceConsent(policyVersion) }, [policyVersion, signedIn])
+  const voice = useVoiceInput({
+    serverAvailable: serverVoice,
+    language: i18n.resolvedLanguage,
+    beforeStart,
+    onFinal: append,
+    onError,
+    messages: { unavailable: t("c_voiceUnavailable"), failed: t("c_voiceFailed"), denied: t("c_voiceDenied") },
+  })
+  const dark = tone === "dark"
+  const canSend = value.trim().length > 0 && !busy && !disabled
+  const shown = voice.listening && voice.interim ? [value.trim(), voice.interim].filter(Boolean).join(" ") : value
+  return (
+    <div className="grid min-w-0 gap-2">
+      <PromptInput
+        value={shown}
+        onValueChange={onChange}
+        onSubmit={() => { if (canSend) onSubmit() }}
+        isLoading={busy}
+        disabled={disabled}
+        className={cn(
+          "min-w-0 rounded-[1.75rem] border-2 p-2.5 shadow-civic-md transition",
+          dark ? "border-white/10 bg-composer-control text-white" : "border-line bg-surface",
+          voice.listening && "border-ember shadow-[0_0_0_6px_rgba(176,74,34,0.12)]",
+        )}
+      >
+        <PromptInputTextarea
+          aria-label={label}
+          placeholder={voice.listening ? t("c_listening") : placeholder}
+          readOnly={voice.listening}
+          className={cn("min-h-14 w-full min-w-0 px-3 py-2 text-[1.0625rem] leading-relaxed", dark ? "text-white placeholder:text-white/45" : "text-ink placeholder:text-muted/80")}
+        />
+        {children}
+        <PromptInputActions className="flex flex-wrap items-center justify-between gap-2 px-1 pt-2">
+          <div className="flex flex-wrap items-center gap-2">
+            {voice.engine !== "none" ? (
+              <button
+                type="button"
+                onClick={() => void voice.toggle()}
+                disabled={disabled || voice.transcribing}
+                aria-pressed={voice.listening}
+                className={cn(
+                  "inline-flex min-h-11 items-center gap-2 rounded-full px-4 font-semibold transition",
+                  voice.listening ? "bg-ember text-white" : dark ? "bg-white/12 text-white hover:bg-white/20" : "bg-peach text-ember-dark hover:bg-[#f8d6c0]",
+                )}
+              >
+                {voice.listening ? <Square className="size-4 fill-current" aria-hidden="true" /> : voice.transcribing ? <LoaderCircle className="size-5 animate-spin" aria-hidden="true" /> : <Mic className="size-5" aria-hidden="true" />}
+                {voice.listening ? t("c_stop") : t("c_speak")}
+              </button>
+            ) : null}
+            {onPhoto ? (
+              <button type="button" onClick={onPhoto} disabled={disabled} className={cn("inline-flex min-h-11 items-center gap-2 rounded-full px-4 font-semibold transition", dark ? "bg-white/12 text-white hover:bg-white/20" : "bg-secondary text-ink hover:bg-mist-deep")}>
+                <Camera className="size-5" aria-hidden="true" />
+                {photoLabel ?? t("c_photo")}
+              </button>
+            ) : null}
+          </div>
+          <button
+            type="button"
+            onClick={() => { if (canSend) onSubmit() }}
+            disabled={!canSend}
+            aria-label={sendLabel ?? t("sendAnswer")}
+            className={cn("inline-flex min-h-11 items-center gap-2 rounded-full px-5 font-semibold transition disabled:opacity-40", dark ? "bg-white text-plum" : "bg-plum text-white hover:bg-plum-soft")}
+          >
+            {busy ? <LoaderCircle className="size-5 animate-spin" aria-hidden="true" /> : <ArrowUp className="size-5" aria-hidden="true" />}
+            {t("c_send")}
+          </button>
+        </PromptInputActions>
+      </PromptInput>
+      {voice.listening ? (
+        <p role="status" className={cn("flex items-center gap-2 px-3 text-sm font-semibold", dark ? "text-white/80" : "text-ember-dark")}>
+          <span className="flex h-4 items-end gap-0.5" aria-hidden="true">
+            {[0, 1, 2, 3, 4].map((bar) => (
+              <motion.span key={bar} className="w-1 rounded-full bg-current" animate={{ height: ["30%", "100%", "45%"] }} transition={{ duration: 0.9, repeat: Infinity, delay: bar * 0.12 }} />
+            ))}
+          </span>
+          {t("c_listening")}
+        </p>
+      ) : voice.transcribing ? (
+        <p role="status" className="px-3 text-sm text-muted">{t("c_transcribing")}</p>
+      ) : voice.engine !== "none" ? (
+        <p className={cn("px-3 text-[0.8125rem] leading-snug", dark ? "text-white/55" : "text-muted")}>{voice.engine === "browser" ? t("c_browserVoiceNote") : t("c_serverVoiceNote")}</p>
+      ) : null}
+    </div>
+  )
+}
+
+/** Four-stage plain tracker: Received → With officer → Work done → You check. */
+export function JourneyTracker({ reached, tone = "calm", compact = false }: { reached: number; tone?: "calm" | "action" | "good" | "alert"; compact?: boolean }) {
+  const { t } = useTranslation()
+  const fill = tone === "alert" ? "bg-critical" : tone === "good" ? "bg-forest" : "bg-ember"
+  return (
+    <ol className={cn("grid grid-cols-4", compact ? "gap-1.5" : "gap-2")} aria-label={t("c_whereIsIt")}>
+      {JOURNEY_STAGES.map((stage, index) => {
+        const done = index < reached
+        const current = index === reached || (reached >= JOURNEY_STAGES.length && index === JOURNEY_STAGES.length - 1)
+        return (
+          <li key={stage} className="grid gap-1.5" aria-current={current && reached < JOURNEY_STAGES.length ? "step" : undefined}>
+            <span className={cn("h-2 rounded-full", done ? fill : current ? "bg-plum/25" : "bg-mist-deep")} aria-hidden="true" />
+            <span className={cn("leading-tight", compact ? "text-xs" : "text-sm", done ? "font-semibold text-ink" : "text-muted")}>
+              {done ? <span className="sr-only">✓ </span> : null}
+              {t(stage)}
+            </span>
+          </li>
+        )
+      })}
+    </ol>
+  )
+}
+
+export function PageHero({ eyebrow, title, lead, children, className }: { eyebrow?: string; title: string; lead?: string; children?: ReactNode; className?: string }) {
+  return (
+    <section className={cn("dawn-gradient grain overflow-hidden rounded-civic-xl border border-line px-5 py-8 sm:px-10 sm:py-12", className)}>
+      {eyebrow ? <p className="type-eyebrow text-ember">{eyebrow}</p> : null}
+      <h1 className="type-title mt-2 max-w-3xl text-plum">{title}</h1>
+      {lead ? <p className="type-lead mt-3 max-w-2xl text-muted">{lead}</p> : null}
+      {children}
+    </section>
+  )
+}
+
+export { LoadingLine } from "./loading"

@@ -84,15 +84,35 @@ test("citizen disputes an officer response and prepares evidence-backed escalati
   })
   expect(response.status()).toBe(200)
 
-  await page.addInitScript((token) => sessionStorage.setItem("nagarsuno.refresh", token), citizen.session.refresh_token)
+  await page.addInitScript((token) => {
+    sessionStorage.setItem("nagarsuno.interface", "en")
+    sessionStorage.setItem("nagarsuno.refresh", token)
+  }, citizen.session.refresh_token)
   await page.goto(`/app/complaints/${caseId}`)
-  await expect(page.getByRole("heading", { name: /Pothole and leaking water pipeline/i })).toBeVisible({ timeout: 30_000 })
-  await expect(page.getByText("The assigned work was recorded complete with a work photograph.").first()).toBeVisible()
-  await expect(page.getByText("Road surface after intervention").first()).toBeVisible()
+  await expect(page.getByRole("heading", { name: /Pothole and leaking water pipeline/i, level: 1 })).toBeVisible({ timeout: 30_000 })
+  await expect(page.getByText("Work is reported done. Please check if it is fixed.")).toBeVisible()
 
-  await page.getByLabel("What should be recorded?").fill("The pothole is still visible at the marked location.")
-  await page.getByRole("button", { name: "I do not accept this response" }).click()
-  await expect(page.getByText("Disputed").first()).toBeVisible({ timeout: 30_000 })
+  // The officer's response is shown in the "Is it fixed?" card; the detailed record stays collapsed.
+  const fixedCard = page.getByRole("region", { name: "Is it fixed?" })
+  await expect(fixedCard).toBeVisible()
+  await expect(fixedCard.getByText("The assigned work was recorded complete with a work photograph.")).toBeVisible()
+  const fullRecord = page.locator("details").filter({ has: page.locator("summary", { hasText: "Full record and history" }) })
+  await expect(fullRecord).not.toHaveAttribute("open")
+  await expect(page.getByRole("button", { name: "Prepare an escalation draft" })).toBeHidden()
+
+  await expect(page.getByLabel("What should be recorded?")).toHaveCount(0)
+  await fixedCard.getByRole("button", { name: "No, not fixed" }).click()
+  await expect(fixedCard.getByRole("button", { name: "No, not fixed" })).toHaveAttribute("aria-pressed", "true")
+  await fixedCard.getByLabel("What should be recorded?").fill("The pothole is still visible at the marked location.")
+  await fixedCard.getByRole("button", { name: "I do not accept this response" }).click()
+
+  // Disputing moves the complaint to higher review and opens the full record with the escalation tools.
+  await expect(page.getByRole("region", { name: "Is it fixed?" })).toHaveCount(0, { timeout: 30_000 })
+  await expect(page.getByText("Sent for a higher review").first()).toBeVisible()
+  await expect(fullRecord).toHaveAttribute("open", "", { timeout: 30_000 })
+  await expect(fullRecord.getByText("Disputed").first()).toBeVisible({ timeout: 30_000 })
+  await expect(fullRecord.getByText("The pothole is still visible at the marked location.").first()).toBeVisible()
+  await expect(fullRecord.getByText("Road surface after intervention").first()).toBeVisible()
 
   await page.getByRole("button", { name: "Prepare an escalation draft" }).click()
   await expect(page.getByLabel("Text of this draft")).toContainText("Pothole and leaking water pipeline", { timeout: 30_000 })
@@ -103,4 +123,9 @@ test("citizen disputes an officer response and prepares evidence-backed escalati
   await expect(page.getByRole("button", { name: "Send this draft" })).toBeEnabled()
   await page.getByRole("button", { name: "Send this draft" }).click()
   await expect(page.getByRole("alert").getByText(/No authorised destination is configured/i)).toBeVisible({ timeout: 30_000 })
+
+  const feedback = await page.request.get(`${apiBase}/api/v1/cases/${caseId}/feedback`, { headers: citizen.headers })
+  expect(feedback.status()).toBe(200)
+  const decisions = await feedback.json() as { decision: string; comment: string }[]
+  expect(decisions.at(-1)?.comment).toBe("The pothole is still visible at the marked location.")
 })

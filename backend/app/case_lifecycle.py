@@ -106,10 +106,11 @@ def block_unfinished_dependents(db: Session, task: Task) -> list[Task]:
     return dependents
 
 
-def stored_operation(db: Session, actor_id: str, operation: str, key: str | None, request_hash: str):
+def stored_operation(db: Session, case_id: str, actor_id: str, operation: str, key: str | None, request_hash: str):
+    """Replay a stored result for this case. Keys are scoped per case, actor and operation."""
     if key is None:
         return None
-    row = db.scalar(select(CaseOperation).where(CaseOperation.actor_id == actor_id, CaseOperation.operation == operation, CaseOperation.idempotency_key == key))
+    row = db.scalar(select(CaseOperation).where(CaseOperation.case_id == case_id, CaseOperation.actor_id == actor_id, CaseOperation.operation == operation, CaseOperation.idempotency_key == key))
     if row is None:
         return None
     if row.request_hash != request_hash:

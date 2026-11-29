@@ -16,7 +16,6 @@ import "./i18n"
 import { router } from "./app/router"
 import { api, clearSession, restoreSession } from "./services/api"
 import type { Principal } from "./domain"
-import "@copilotkit/react-core/v2/styles.css"
 import "./styles.css"
 
 const queryClient = new QueryClient({ defaultOptions: { queries: { retry: 1, refetchOnWindowFocus: false } } })

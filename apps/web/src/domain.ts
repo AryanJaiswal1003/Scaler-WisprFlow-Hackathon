@@ -304,3 +304,14 @@ export function latestGranted(records: Consent[], purpose: string): boolean {
 export function strings(value: unknown): string[] {
   return Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : []
 }
+
+/** GET /api/v1/cases/overview — one row per case for the citizen home page. */
+export type CaseOverview = CaseSummary & {
+  created_at?: string
+  updated_at?: string
+  dimensions?: CaseDetail["dimensions"]
+  open_tasks?: { id: string; key: string; action: string; agency: string; status: string; depends_on: string | null }[]
+  agencies?: string[]
+  latest_decision?: { decision: string; comment: string; assessment_version: number; created_at: string } | null
+  next_step?: string
+}

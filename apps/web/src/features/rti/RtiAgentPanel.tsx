@@ -1,3 +1,4 @@
+import "@copilotkit/react-core/v2/styles.css"
 import { CopilotChat, CopilotKitProvider, useAgent, useCopilotKit, UseAgentUpdate } from "@copilotkit/react-core/v2"
 import { useQuery } from "@tanstack/react-query"
 import { useEffect, useMemo, useRef, useState } from "react"
@@ -44,7 +45,7 @@ function runtimeUrl() {
 export function RtiAgentPanel({ caseId, canFile, portal, onDone }: { caseId: string; canFile: boolean; portal?: Capabilities["rti"]; onDone: () => Promise<void> }) {
   if (!portal?.available || !portal.agui?.available) return null
   return (
-    <CopilotKitProvider runtimeUrl={runtimeUrl()} agentId={portal.agui.agent_id} useSingleEndpoint={false} headers={authHeaders}>
+    <CopilotKitProvider runtimeUrl={runtimeUrl()} agentId={portal.agui.agent_id} useSingleEndpoint={false} headers={authHeaders} enableInspector={false} showDevConsole={false}>
       <RtiAgentBody caseId={caseId} canFile={canFile} portal={portal} onDone={onDone} />
     </CopilotKitProvider>
   )

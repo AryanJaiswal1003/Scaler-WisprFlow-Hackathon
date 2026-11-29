@@ -3,9 +3,14 @@ import { initReactI18next } from "react-i18next"
 import { en } from "./locales/en"
 import { hi } from "./locales/hi"
 import { kn } from "./locales/kn"
+import { plain } from "./locales/plain"
 
 const interfaceStorageKey = "nagarsuno.interface"
-const resources = { en: { translation: en }, hi: { translation: hi }, kn: { translation: kn } }
+const resources = {
+  en: { translation: { ...en, ...plain.en } },
+  hi: { translation: { ...hi, ...plain.hi } },
+  kn: { translation: { ...kn, ...plain.kn } },
+}
 
 export const interfaceLanguages = [
   { code: "en", label: "English" },

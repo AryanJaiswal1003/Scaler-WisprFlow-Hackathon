@@ -1,4 +1,6 @@
 import { useEffect, useState, type ButtonHTMLAttributes, type ReactNode } from "react"
+import { Languages, LoaderCircle, type LucideIcon } from "lucide-react"
+import { cn } from "@/lib/utils"
 import { useTranslation } from "react-i18next"
 import { Link, NavLink, useLocation } from "react-router-dom"
 import { codeLabel, textValue } from "./form"
@@ -21,12 +23,13 @@ export function DecisionLine({ decision }: { decision?: { assessment_version: nu
 
 export function Notice({ children }: { children: string }) {
   if (!children) return null
-  return <p role="alert" className="rounded-2xl border border-line bg-white px-4 py-3 text-critical shadow-civic-sm">{children}</p>
+  return <p role="alert" className="rounded-2xl border border-critical/20 bg-[#fdf0ee] px-4 py-3 font-semibold text-critical">{children}</p>
 }
 
 export function Button(props: ButtonHTMLAttributes<HTMLButtonElement> & { tone?: "quiet" | "critical" }) {
-  const tone = props.tone === "quiet" ? "border border-line bg-white text-ink shadow-civic-sm hover:border-interactive-border" : props.tone === "critical" ? "bg-critical text-white shadow-civic-md" : "bg-teal text-white shadow-civic-md hover:bg-teal-dark"
-  return <button {...props} className={`inline-flex min-h-11 items-center justify-center rounded-full px-5 font-semibold transition hover:-translate-y-0.5 disabled:translate-y-0 disabled:cursor-not-allowed disabled:opacity-50 ${tone} ${props.className ?? ""}`}>{props.children}</button>
+  const { tone: requested, className, ...rest } = props
+  const tone = requested === "quiet" ? "border border-line bg-surface text-ink shadow-civic-sm hover:border-interactive-border" : requested === "critical" ? "bg-critical text-white shadow-civic-md" : "bg-plum text-white shadow-civic-md hover:bg-plum-soft"
+  return <button {...rest} className={cn("inline-flex min-h-12 items-center justify-center gap-2 rounded-full px-6 font-semibold transition active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50", tone, className)}>{props.children}</button>
 }
 
 export function VoiceActionIcon({ recording = false, live = false, className = "h-5 w-5" }: { recording?: boolean; live?: boolean; className?: string }) {
@@ -48,7 +51,7 @@ export function VoiceActionIcon({ recording = false, live = false, className = "
 }
 
 export function Surface({ children, className = "" }: { children: ReactNode; className?: string }) {
-  return <section className={`min-w-0 overflow-x-clip rounded-civic-xl border border-line bg-white shadow-civic-md ${className}`}>{children}</section>
+  return <section className={cn("min-w-0 overflow-x-clip rounded-civic-xl border border-line bg-surface shadow-civic-md", className)}>{children}</section>
 }
 
 function EmptyMark() {
@@ -90,9 +93,12 @@ export function Field({ label, children }: { label: string; children: ReactNode 
 export function LanguageSelect() {
   const { i18n, t } = useTranslation()
   return (
-    <select className="min-h-11 rounded-full bg-transparent px-2" aria-label={t("interfaceLanguage")} value={i18n.resolvedLanguage ?? "en"} onChange={(event) => void i18n.changeLanguage(event.target.value)}>
-      {interfaceLanguages.map((language) => <option key={language.code} value={language.code}>{language.label}</option>)}
-    </select>
+    <label className="relative inline-flex min-h-11 items-center gap-1 rounded-full border border-line bg-surface/80 pl-2.5 pr-0.5 text-sm sm:gap-1.5 sm:pl-3 font-semibold text-ink shadow-civic-sm">
+      <Languages className="size-4 text-ember" aria-hidden="true" />
+      <select className="min-h-10 cursor-pointer appearance-none rounded-full bg-transparent pr-2 outline-none sm:pr-3" aria-label={t("interfaceLanguage")} value={i18n.resolvedLanguage ?? "en"} onChange={(event) => void i18n.changeLanguage(event.target.value)}>
+        {interfaceLanguages.map((language) => <option key={language.code} value={language.code}>{language.label}</option>)}
+      </select>
+    </label>
   )
 }
 
@@ -110,8 +116,8 @@ export function PrivateImage({ path, alt }: { path: string; alt: string }) {
     return () => { active = false; if (objectUrl) URL.revokeObjectURL(objectUrl) }
   }, [path])
   if (failed) return <p>{t("unavailable")}</p>
-  if (!url) return <p>{t("loading")}</p>
-  return <img src={url} alt={alt} className="max-h-80 w-full bg-white object-contain" />
+  if (!url) return <p className="flex items-center gap-2 text-muted"><LoaderCircle className="size-4 animate-spin" aria-hidden="true" />{t("loading")}</p>
+  return <img src={url} alt={alt} className="max-h-80 w-full rounded-2xl bg-surface object-contain" />
 }
 
 function finite(value: unknown): value is number {
@@ -152,38 +158,64 @@ export function CaptureList({ capture }: { capture?: PhotoCapture | null }) {
   )
 }
 
-export function AppFrame({ title, home, links, menu, children }: { title: string; home: string; links: { to: string; label: string; end?: boolean }[]; menu?: { label: string; detail?: string; items: { to: string; label: string; end?: boolean }[]; signOut: string; onSignOut: () => void }; children: ReactNode }) {
+export type FrameLink = { to: string; label: string; end?: boolean; icon?: LucideIcon; badge?: number }
+
+export function AppFrame({ title, home, links, menu, children }: { title: string; home: string; links: FrameLink[]; menu?: { label: string; detail?: string; items: { to: string; label: string; end?: boolean }[]; signOut: string; onSignOut: () => void }; children: ReactNode }) {
   const { t } = useTranslation()
   const location = useLocation()
+  const tabbed = links.filter((link) => link.icon)
   return (
-    <div className="min-h-screen bg-paper">
-      <a href="#content" className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-10 focus:bg-white focus:px-3 focus:py-2">{t("skip")}</a>
-      <header className="mx-auto flex w-full max-w-6xl items-center justify-between gap-3 px-4 py-4 sm:px-6">
-        <Link to={home} className="inline-flex min-h-11 items-center rounded-full bg-white px-4 text-lg font-semibold text-navy shadow-civic-sm">{title}</Link>
-        <div className="flex items-center gap-1">
-          {menu ? (
-            <details key={location.pathname} className="relative">
-              <summary className="flex min-h-11 cursor-pointer list-none items-center rounded-full border border-line bg-white px-4 text-sm text-ink shadow-civic-sm marker:content-none [&::-webkit-details-marker]:hidden">{menu.label}</summary>
-              <div className="absolute right-0 z-20 mt-2 w-72 max-w-[calc(100vw-2rem)] rounded-civic-xl border border-line bg-white p-2 shadow-civic-lg">
-                {menu.detail ? <p className="break-words px-3 py-2 text-sm text-muted">{menu.detail}</p> : null}
-                {menu.items.map((item) => (
-                  <NavLink key={item.to} to={item.to} end={item.end} className={({ isActive }) => `flex min-h-11 items-center rounded-2xl px-3 text-sm ${isActive ? "bg-soft-accent text-ink" : "text-muted hover:text-ink"}`}>{item.label}</NavLink>
-                ))}
-                <button type="button" className="flex min-h-11 w-full items-center rounded-2xl px-3 text-left text-sm text-muted hover:text-ink" onClick={menu.onSignOut}>{menu.signOut}</button>
-              </div>
-            </details>
+    <div className="min-h-screen bg-canvas">
+      <a href="#content" className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-50 focus:rounded-full focus:bg-surface focus:px-4 focus:py-2">{t("skip")}</a>
+      <header className="glass sticky top-0 z-30 border-x-0 border-t-0 border-b border-line/70">
+        <div className="mx-auto flex w-full max-w-6xl items-center justify-between gap-2 px-3 py-3 sm:gap-3 sm:px-6">
+          <Link to={home} className="inline-flex min-h-11 min-w-0 items-center gap-2" aria-label={title}>
+            <span className="dusk-gradient grain size-8 rounded-full shadow-civic-sm" aria-hidden="true" />
+            <span className="font-display truncate text-lg font-semibold tracking-tight text-plum sm:text-xl">{title}</span>
+          </Link>
+          {links.length > 0 ? (
+            <nav className="hidden items-center gap-1 md:flex" aria-label={title}>
+              {links.map((link) => (
+                <NavLink key={link.to} to={link.to} end={link.end} className={({ isActive }) => cn("inline-flex min-h-11 items-center gap-2 whitespace-nowrap rounded-full px-4 text-[0.95rem] font-semibold transition", isActive ? "bg-plum text-white" : "text-muted hover:bg-secondary hover:text-ink")}>
+                  {link.icon ? <link.icon className="size-[1.1rem]" aria-hidden="true" /> : null}
+                  {link.label}
+                </NavLink>
+              ))}
+            </nav>
           ) : null}
-          <LanguageSelect />
+          <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+            <LanguageSelect />
+            {menu ? (
+              <details key={location.pathname} className="relative">
+                <summary className="flex min-h-11 cursor-pointer list-none items-center rounded-full border border-line bg-surface px-3 text-sm font-semibold sm:px-4 text-ink shadow-civic-sm marker:content-none [&::-webkit-details-marker]:hidden">{menu.label}</summary>
+                <div className="absolute right-0 z-40 mt-2 w-72 max-w-[calc(100vw-2rem)] rounded-civic-lg border border-line bg-surface p-2 shadow-civic-lg">
+                  {menu.detail ? <p className="break-words px-3 py-2 text-sm text-muted">{menu.detail}</p> : null}
+                  {menu.items.map((item) => (
+                    <NavLink key={item.to} to={item.to} end={item.end} className={({ isActive }) => cn("flex min-h-11 items-center rounded-2xl px-3 text-[0.95rem]", isActive ? "bg-peach text-ink" : "text-muted hover:bg-secondary hover:text-ink")}>{item.label}</NavLink>
+                  ))}
+                  <button type="button" className="flex min-h-11 w-full items-center rounded-2xl px-3 text-left text-[0.95rem] text-muted hover:bg-secondary hover:text-ink" onClick={menu.onSignOut}>{menu.signOut}</button>
+                </div>
+              </details>
+            ) : null}
+          </div>
         </div>
       </header>
-      {links.length > 0 ? (
-        <nav className="mx-auto flex w-full max-w-6xl flex-wrap gap-2 overflow-visible px-4 pb-2 sm:px-6" aria-label={title}>
-          {links.map((link) => (
-            <NavLink key={link.to} to={link.to} end={link.end} className={({ isActive }) => `inline-flex min-h-11 shrink-0 items-center whitespace-nowrap rounded-full px-4 text-sm transition ${isActive ? "bg-navy text-white shadow-civic-md" : "border border-line bg-white text-muted hover:text-ink"}`}>{link.label}</NavLink>
-          ))}
+      <main id="content" className={cn("mx-auto w-full min-w-0 max-w-6xl px-4 py-6 sm:px-6 sm:py-8", tabbed.length ? "pb-32 md:pb-16" : "pb-16")}>{children}</main>
+      {tabbed.length > 0 ? (
+        <nav className="glass fixed inset-x-0 bottom-0 z-30 border-x-0 border-b-0 border-t border-line/70 pb-[env(safe-area-inset-bottom)] md:hidden" aria-label={`${title} ·`}>
+          <ul className="mx-auto grid max-w-lg" style={{ gridTemplateColumns: `repeat(${tabbed.length}, minmax(0, 1fr))` }}>
+            {tabbed.map((link) => (
+              <li key={link.to}>
+                <NavLink to={link.to} end={link.end} className={({ isActive }) => cn("relative flex min-h-16 flex-col items-center justify-center gap-1 text-xs font-semibold", isActive ? "text-ember" : "text-muted")}>
+                  {link.icon ? <link.icon className="size-6" aria-hidden="true" /> : null}
+                  <span className="max-w-full truncate px-1">{link.label}</span>
+                  {link.badge ? <span className="absolute right-[calc(50%-1.5rem)] top-2 grid min-w-5 place-items-center rounded-full bg-ember px-1 text-[0.7rem] text-white">{link.badge}</span> : null}
+                </NavLink>
+              </li>
+            ))}
+          </ul>
         </nav>
       ) : null}
-      <main id="content" className="mx-auto w-full min-w-0 max-w-6xl px-4 py-6 pb-16 sm:px-6">{children}</main>
     </div>
   )
 }

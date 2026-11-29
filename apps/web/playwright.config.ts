@@ -18,13 +18,16 @@ export default defineConfig({
     baseURL,
     channel: process.env.NAGARSUNO_PLAYWRIGHT_CHANNEL || undefined,
     extraHTTPHeaders,
-    launchOptions: fakeAudio ? {
-      args: [
+    launchOptions: {
+      // Any installed Chromium-based browser works when Playwright's own
+      // download is unavailable (e.g. NAGARSUNO_PLAYWRIGHT_EXECUTABLE=/Applications/Brave Browser.app/...).
+      executablePath: process.env.NAGARSUNO_PLAYWRIGHT_EXECUTABLE || undefined,
+      args: fakeAudio ? [
         "--use-fake-device-for-media-stream",
         "--use-fake-ui-for-media-stream",
         `--use-file-for-fake-audio-capture=${fakeAudio}`,
-      ],
-    } : undefined,
+      ] : [],
+    },
     trace: process.env.NAGARSUNO_PLAYWRIGHT_TRACE === "1" ? "retain-on-failure" : "off",
     screenshot: "only-on-failure",
     video: "off",

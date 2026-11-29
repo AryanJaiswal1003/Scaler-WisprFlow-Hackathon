@@ -1,43 +1,93 @@
 @import "tailwindcss";
+@import "tw-animate-css";
 
+@custom-variant dark (&:is(.dark *));
+
+/*
+ * NagarSuno "Dusk" design system.
+ * Warm mist canvas, plum ink, ember actions, grainy sunset gradients and glass
+ * cards. Legacy token names (navy, teal, soft-accent, ...) are kept so officer
+ * and privacy pages inherit the new palette without rewrites.
+ */
 @theme {
-  --font-serif: "Noto Sans", "Noto Sans Kannada", "Noto Sans Devanagari", system-ui, sans-serif;
-  --font-sans: "Noto Sans", "Noto Sans Kannada", "Noto Sans Devanagari", system-ui, sans-serif;
-  --color-canvas: #f7f8f5;
-  --color-surface: #ffffff;
-  --color-elevated: #fbfcfa;
-  --color-navy: #183b36;
-  --color-teal: #167d70;
-  --color-teal-dark: #0f5f55;
-  --color-soft-accent: #ddefe9;
-  --color-voice: #183b36;
-  --color-composer: #183b36;
-  --color-composer-control: #244b45;
-  --color-composer-panel: #1f4640;
-  --color-composer-action-ink: #183b36;
-  --color-paper: #f7f8f5;
-  --color-ink: #183b36;
-  --color-muted: #64748b;
-  --color-line: #d8e1dc;
-  --color-interactive-border: #a8c8c0;
-  --color-selection: #ddefe9;
-  --color-amber-ink: #b45309;
-  --color-warning: #b45309;
+  --font-display: "Source Serif 4", "Noto Sans Devanagari", "Noto Sans Kannada", Georgia, serif;
+  --font-serif: "Source Serif 4", "Noto Sans Devanagari", "Noto Sans Kannada", Georgia, serif;
+  --font-sans: "Noto Sans", "Noto Sans Devanagari", "Noto Sans Kannada", system-ui, sans-serif;
+
+  /* Core palette */
+  --color-mist: #f3efe9;
+  --color-mist-deep: #e9e2d9;
+  --color-plum: #2b1b20;
+  --color-plum-soft: #4a3036;
+  --color-ember: #b04a22;
+  --color-ember-dark: #8f3a19;
+  --color-peach: #fbe6d8;
+  --color-sage: #e4ece0;
+  --color-forest: #2f6b4f;
+  --color-dusk-mauve: #8a6f9e;
+
+  /* Legacy names mapped onto the palette */
+  --color-canvas: #f3efe9;
+  --color-surface: #fffdfa;
+  --color-elevated: #f8f4ee;
+  --color-navy: #2b1b20;
+  --color-teal: #b04a22;
+  --color-teal-dark: #8f3a19;
+  --color-soft-accent: #fbe6d8;
+  --color-voice: #2b1b20;
+  --color-composer: #2b1b20;
+  --color-composer-control: #3d2a30;
+  --color-composer-panel: #36242a;
+  --color-composer-action-ink: #2b1b20;
+  --color-paper: #f3efe9;
+  --color-ink: #2b1b20;
+  --color-muted: #6b5a5e;
+  --color-line: #e6dcd3;
+  --color-interactive-border: #d4b8a6;
+  --color-selection: #fbe6d8;
+  --color-amber-ink: #a14a0a;
+  --color-warning: #a14a0a;
   --color-critical: #b42318;
-  --color-confirmed: #16803c;
-  --color-disabled: #94a3b8;
-  --shadow-civic-sm: 0 1px 2px rgba(24, 59, 54, 0.06), 0 1px 8px rgba(24, 59, 54, 0.04);
-  --shadow-civic-md: 0 12px 36px rgba(24, 59, 54, 0.10);
-  --shadow-civic-lg: 0 24px 70px rgba(24, 59, 54, 0.14);
+  --color-confirmed: #2f6b4f;
+  --color-disabled: #a8999c;
+
+  /* shadcn / prompt-kit / Watermelon semantic tokens */
+  --color-background: #f3efe9;
+  --color-foreground: #2b1b20;
+  --color-card: #fffdfa;
+  --color-card-foreground: #2b1b20;
+  --color-popover: #fffdfa;
+  --color-popover-foreground: #2b1b20;
+  --color-primary: #2b1b20;
+  --color-primary-foreground: #fffdfa;
+  --color-secondary: #efe7df;
+  --color-secondary-foreground: #2b1b20;
+  --color-muted-foreground: #6b5a5e;
+  --color-accent: #fbe6d8;
+  --color-accent-foreground: #2b1b20;
+  --color-destructive: #b42318;
+  --color-border: #e6dcd3;
+  --color-input: #e6dcd3;
+  --color-ring: #b04a22;
+
+  --shadow-civic-sm: 0 1px 2px rgba(43, 27, 32, 0.06), 0 1px 8px rgba(43, 27, 32, 0.04);
+  --shadow-civic-md: 0 12px 36px rgba(43, 27, 32, 0.09);
+  --shadow-civic-lg: 0 28px 80px rgba(43, 27, 32, 0.16);
   --radius-civic-sm: 0.75rem;
   --radius-civic-md: 1rem;
   --radius-civic-lg: 1.5rem;
   --radius-civic-xl: 2rem;
+  --radius-sm: 0.5rem;
+  --radius-md: 0.75rem;
+  --radius-lg: 1rem;
+  --radius-xl: 1.5rem;
   --ease-civic: cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 
-*, *::before, *::after {
-  box-sizing: border-box;
+*, *::before, *::after { box-sizing: border-box; }
+
+@layer base {
+  * { @apply border-border; }
 }
 
 html {
@@ -46,30 +96,107 @@ html {
 }
 body {
   margin: 0;
-  background:
-    radial-gradient(circle at top left, rgba(22, 125, 112, 0.10), transparent 34rem),
-    linear-gradient(180deg, #fbfcfa 0%, var(--color-paper) 34rem);
+  background: var(--color-canvas);
   color: var(--color-ink);
   font-family: var(--font-sans);
-  font-size: 1rem;
-  line-height: 1.55;
+  font-size: 1.0625rem;
+  line-height: 1.6;
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
 }
-h1, h2, .serif {
-  font-family: var(--font-sans);
-  font-weight: 700;
-  letter-spacing: -0.035em;
+/*
+ * Type scale. Display: Source Serif 4 (Latin) with Noto Sans Devanagari /
+ * Kannada fallbacks; body: Noto Sans. Only 400 and 600 are bundled, so never
+ * use 700 (browsers would synthesise a muddy faux-bold).
+ */
+h1, h2, .serif, .font-display {
+  font-family: var(--font-display);
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  text-wrap: balance;
 }
+h3, h4 { font-weight: 600; letter-spacing: -0.005em; text-wrap: balance; }
+p, li, dd { text-wrap: pretty; }
+.type-hero { font-size: clamp(2.6rem, 7vw, 4.75rem); line-height: 1.02; }
+.type-title { font-size: clamp(2rem, 4.6vw, 3rem); line-height: 1.08; }
+.type-section { font-size: clamp(1.45rem, 3vw, 1.875rem); line-height: 1.18; }
+.type-card { font-family: var(--font-display); font-weight: 600; font-size: 1.3rem; line-height: 1.25; letter-spacing: -0.01em; }
+.type-lead { font-size: clamp(1.075rem, 2vw, 1.25rem); line-height: 1.6; }
+.type-eyebrow { font-size: 0.8125rem; font-weight: 600; letter-spacing: 0.12em; text-transform: uppercase; }
+.type-label { font-size: 0.9375rem; font-weight: 600; line-height: 1.35; }
+.tabular { font-variant-numeric: tabular-nums; }
+
+/* Indic scripts: taller lines, no negative tracking, no faux small caps. */
+:lang(hi) body, :lang(kn) body, :lang(hi), :lang(kn) { line-height: 1.75; }
+:lang(hi) :is(h1, h2, h3, h4, .serif, .font-display, .type-card),
+:lang(kn) :is(h1, h2, h3, h4, .serif, .font-display, .type-card) {
+  letter-spacing: 0;
+  line-height: 1.3;
+}
+:lang(hi) .type-eyebrow, :lang(kn) .type-eyebrow { letter-spacing: 0; text-transform: none; font-size: 0.9rem; }
+:lang(hi) .type-hero, :lang(kn) .type-hero { font-size: clamp(2.2rem, 6vw, 3.9rem); line-height: 1.2; }
 :focus-visible {
-  outline: 3px solid color-mix(in srgb, var(--color-teal) 72%, white);
+  outline: 3px solid color-mix(in srgb, var(--color-ember) 70%, white);
   outline-offset: 3px;
 }
 button, input, textarea, select { font: inherit; }
 main { overflow-wrap: anywhere; }
 button:disabled { cursor: not-allowed; opacity: 0.55; }
+
+/* Grain texture used on gradient surfaces (inline SVG noise, no network). */
+.grain {
+  position: relative;
+  isolation: isolate;
+}
+.grain::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  border-radius: inherit;
+  opacity: 0.22;
+  mix-blend-mode: soft-light;
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='220' height='220'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 0.9 0'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>");
+}
+
+/* Sunset gradient: plum → ember → apricot → mint, after the Niteos board. */
+.dusk-gradient {
+  background:
+    radial-gradient(120% 80% at 85% 0%, rgba(138, 111, 158, 0.55), transparent 55%),
+    linear-gradient(162deg, #3b1d24 0%, #5e2a2c 18%, #a54a2c 40%, #e0864e 58%, #f3b98a 72%, #f2dcc4 86%, #e4ece0 100%);
+}
+/* Deeper sunset for panels that carry white text (keeps >= 4.5:1 contrast). */
+.dusk-deep {
+  background:
+    radial-gradient(110% 90% at 90% 0%, rgba(138, 111, 158, 0.45), transparent 60%),
+    linear-gradient(150deg, #34191f 0%, #57262a 35%, #82351f 70%, #9a4321 100%);
+}
+/* Quieter variant for page headers. */
+.dawn-gradient {
+  background:
+    radial-gradient(90% 120% at 100% 0%, rgba(240, 163, 107, 0.35), transparent 60%),
+    radial-gradient(70% 90% at 0% 100%, rgba(138, 111, 158, 0.18), transparent 60%),
+    linear-gradient(180deg, #fbf6f0 0%, #f3efe9 100%);
+}
+
+/* Frosted glass card, after the forest and filter-panel boards. */
+.glass {
+  background: rgba(255, 253, 250, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.6);
+  backdrop-filter: blur(18px) saturate(140%);
+  -webkit-backdrop-filter: blur(18px) saturate(140%);
+}
+.glass-dark {
+  background: rgba(43, 27, 32, 0.55);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  backdrop-filter: blur(18px) saturate(130%);
+  -webkit-backdrop-filter: blur(18px) saturate(130%);
+  color: #fffdfa;
+}
+
 .civic-card {
-  border: 1px solid color-mix(in srgb, var(--color-line) 74%, white);
+  border: 1px solid var(--color-line);
   background: var(--color-surface);
   border-radius: var(--radius-civic-xl);
   box-shadow: var(--shadow-civic-md);
@@ -81,7 +208,14 @@ button:disabled { cursor: not-allowed; opacity: 0.55; }
 .pinboard-grid { columns: 1; column-gap: 1rem; }
 .pinboard-grid > * { break-inside: avoid; margin-bottom: 1rem; }
 .pinboard-span-all { column-span: all; }
-.progress-track { background: linear-gradient(90deg, var(--color-teal), var(--color-confirmed)); }
+.progress-track { background: linear-gradient(90deg, var(--color-ember), #e0864e); }
+
+@keyframes rise {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: none; }
+}
+.rise { animation: rise 420ms var(--ease-civic) both; }
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }

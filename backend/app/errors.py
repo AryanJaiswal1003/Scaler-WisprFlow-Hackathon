@@ -13,6 +13,10 @@ HTTP_ERROR_CODES = {
         "http_status": 409,
         "detail": "Escalation cannot be sent. No authorised destination is configured.",
     },
+    # Raised by app.http_guards for every route.
+    "validation_error": {"http_status": 422, "detail": "List of {type, loc, msg}; submitted input is never echoed."},
+    "payload_too_large": {"http_status": 413, "detail": "Request body is too large"},
+    "internal_error": {"http_status": 500, "detail": "Internal server error"},
 }
 
 RESOURCE_ERROR_CODES = {
@@ -46,7 +50,7 @@ def error_code_contract() -> dict:
     return {
         "schema_version": 1,
         "http_error_body": {
-            "detail": "string",
+            "detail": "string, or a list of {type, loc, msg} objects for validation_error",
             "code": "optional string present on coded failures",
         },
         "http_codes": {
