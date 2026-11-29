@@ -37,7 +37,7 @@ export function CitizenShell() {
       { to: "/app", label: t("c_navHome"), end: true, icon: House },
       { to: "/app/report", label: t("c_navReport"), icon: MessageSquarePlus },
       { to: "/app/map", label: t("c_navMap"), icon: MapIcon },
-      { to: "/app/notifications", label: unread > 0 ? `${t("c_navUpdates")} (${unread})` : t("c_navUpdates"), icon: Bell, badge: unread },
+      { to: "/app/notifications", label: unread > 0 ? `${t("c_navUpdates")} (${unread})` : t("c_navUpdates"), shortLabel: t("c_navUpdates"), icon: Bell, badge: unread },
     ]} menu={{
       label: t("c_account"),
       detail: email ? `${email} · ${codeLabel(t, "role", role)}` : undefined,
@@ -71,7 +71,7 @@ export function OfficerShell() {
   return (
     <AppFrame title={t("product")} home="/officer" links={[
       { to: "/officer", label: t("officerDesk"), end: true, icon: ClipboardList },
-      { to: "/officer/notifications", label: unread > 0 ? `${t("c_navUpdates")} (${unread})` : t("c_navUpdates"), icon: Bell, badge: unread },
+      { to: "/officer/notifications", label: unread > 0 ? `${t("c_navUpdates")} (${unread})` : t("c_navUpdates"), shortLabel: t("c_navUpdates"), icon: Bell, badge: unread },
     ]} menu={{
       label: t("c_account"),
       detail: email ? `${email} · ${codeLabel(t, "role", role)}` : undefined,

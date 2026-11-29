@@ -37,6 +37,7 @@ Legend: **P0** must fix · **P1** should fix · **P2** nice to have. Status: ✅
 | UX-14 | P0 | Found by the new E2E: uploading a photo on the review screen silently discarded an unsaved map pin (draft version bump reset the form) | `villager-journey.spec.ts` | Pins save immediately; unsaved text edits are merged over server refreshes | ✅ |
 | UX-15 | P1 | Found by the new E2E: phone home page scrolled sideways in Kannada (textarea `field-sizing: content` + grid `min-width:auto`) | `villager-journey.spec.ts` | `min-w-0` on composer, tabs and grid children | ✅ |
 | UX-16 | P1 | Lists unbounded; abandoned chats labelled with raw backend prompts | Live data | 6 per page + "Show more"; plain "Your report" label | ✅ |
+| UX-17 | P1 | Officer desk was a grid of status codes with a status `<select>` and a 7-field context dump per card | Screenshot | Buckets (Ready / In progress / Waiting / Done) with counts, tabs, one job per card with a plain next step and a big "Open this job"; details kept under "Task context" | ✅ |
 
 ## 2. UI — visual design system
 

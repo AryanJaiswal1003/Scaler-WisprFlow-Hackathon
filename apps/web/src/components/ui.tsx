@@ -158,7 +158,8 @@ export function CaptureList({ capture }: { capture?: PhotoCapture | null }) {
   )
 }
 
-export type FrameLink = { to: string; label: string; end?: boolean; icon?: LucideIcon; badge?: number }
+// shortLabel: what the phone tab bar shows next to its badge; label stays the accessible name.
+export type FrameLink = { to: string; label: string; shortLabel?: string; end?: boolean; icon?: LucideIcon; badge?: number }
 
 export function AppFrame({ title, home, links, menu, children }: { title: string; home: string; links: FrameLink[]; menu?: { label: string; detail?: string; items: { to: string; label: string; end?: boolean }[]; signOut: string; onSignOut: () => void }; children: ReactNode }) {
   const { t } = useTranslation()
@@ -206,10 +207,10 @@ export function AppFrame({ title, home, links, menu, children }: { title: string
           <ul className="mx-auto grid max-w-lg" style={{ gridTemplateColumns: `repeat(${tabbed.length}, minmax(0, 1fr))` }}>
             {tabbed.map((link) => (
               <li key={link.to}>
-                <NavLink to={link.to} end={link.end} className={({ isActive }) => cn("relative flex min-h-16 flex-col items-center justify-center gap-1 text-xs font-semibold", isActive ? "text-ember" : "text-muted")}>
+                <NavLink to={link.to} end={link.end} aria-label={link.label} className={({ isActive }) => cn("relative flex min-h-16 flex-col items-center justify-center gap-1 text-xs font-semibold", isActive ? "text-ember" : "text-muted")}>
                   {link.icon ? <link.icon className="size-6" aria-hidden="true" /> : null}
-                  <span className="max-w-full truncate px-1">{link.label}</span>
-                  {link.badge ? <span className="absolute right-[calc(50%-1.5rem)] top-2 grid min-w-5 place-items-center rounded-full bg-ember px-1 text-[0.7rem] text-white">{link.badge}</span> : null}
+                  <span className="max-w-full truncate px-1" aria-hidden="true">{link.shortLabel ?? link.label}</span>
+                  {link.badge ? <span aria-hidden="true" className="tabular absolute left-[calc(50%+0.35rem)] top-1.5 grid min-w-5 place-items-center rounded-full bg-ember px-1 text-[0.7rem] text-white">{link.badge > 99 ? "99+" : link.badge}</span> : null}
                 </NavLink>
               </li>
             ))}
