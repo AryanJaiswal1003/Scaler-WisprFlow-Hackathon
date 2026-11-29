@@ -434,6 +434,8 @@ LOGIN_ACCOUNT_WINDOW_SECONDS = 900
 # requests racing (double click, two in-flight calls), not as theft.
 REFRESH_REUSE_GRACE_SECONDS = 30
 REFRESH_TOKEN_SECONDS = 7 * 86400
+# Upper bound on per-case history lists (timeline, citizen decisions).
+CASE_HISTORY_LIMIT = 500
 
 def _auth_source_hash(purpose: str, request: Request) -> str:
     source = request.client.host if request.client else "unknown"
@@ -1915,7 +1917,9 @@ def case_dependencies(case_id: str, user: User = Depends(identity), db: Session 
 @app.get("/api/v1/cases/{case_id}/timeline")
 def timeline(case_id: str, user: User = Depends(identity), db: Session = Depends(session)):
     readable_case(case_id, user, db)
-    return [{"id": e.id, "kind": e.kind, "detail": e.detail, "subject_id": e.subject_id, "created_at": e.created_at} for e in db.scalars(select(Event).where(Event.case_id == case_id).order_by(Event.created_at, Event.id))]
+    # Newest CASE_HISTORY_LIMIT events, returned oldest first (BE-13).
+    rows = db.scalars(select(Event).where(Event.case_id == case_id).order_by(Event.created_at.desc(), Event.id.desc()).limit(CASE_HISTORY_LIMIT)).all()
+    return [{"id": e.id, "kind": e.kind, "detail": e.detail, "subject_id": e.subject_id, "created_at": e.created_at} for e in reversed(rows)]
 
 def case_stream_batch(credentials: HTTPAuthorizationCredentials, user_id: str, case_id: str) -> list[dict]:
     with SessionLocal() as db:
@@ -1961,7 +1965,7 @@ def reviewed_assessment(c: Case, body: Feedback, db: Session, allowed: set[str])
 @app.get("/api/v1/cases/{case_id}/feedback")
 def feedback_history(case_id: str, user: User = Depends(identity), db: Session = Depends(session)):
     readable_case(case_id, user, db)
-    rows = db.execute(select(CitizenFeedback, ResolutionAssessment.version).join(ResolutionAssessment, CitizenFeedback.assessment_id == ResolutionAssessment.id).where(CitizenFeedback.case_id == case_id).order_by(CitizenFeedback.created_at, CitizenFeedback.id)).all()
+    rows = db.execute(select(CitizenFeedback, ResolutionAssessment.version).join(ResolutionAssessment, CitizenFeedback.assessment_id == ResolutionAssessment.id).where(CitizenFeedback.case_id == case_id).order_by(CitizenFeedback.created_at.desc(), CitizenFeedback.id.desc()).limit(CASE_HISTORY_LIMIT)).all()[::-1]
     return [{"id": feedback.id, "assessment_id": feedback.assessment_id, "assessment_version": version, "decision": feedback.decision, "comment": feedback.comment, "created_at": feedback.created_at} for feedback, version in rows]
 
 @app.post("/api/v1/cases/{case_id}/dispute")
@@ -2118,7 +2122,8 @@ def officer_cases(user: User = Depends(identity), db: Session = Depends(session)
 @app.get("/api/v1/officer/tasks")
 def officer_tasks(user: User = Depends(identity), db: Session = Depends(session)):
     officer(user)
-    query = select(Task)
+    # Open work first, newest complaints first, stable within a case (BE-13).
+    query = select(Task).join(Case, Case.id == Task.case_id).order_by(Task.status.in_(OPEN_TASK_EXCLUDED), Case.created_at.desc(), Task.case_id, Task.key)
     if user.role != "admin": query = query.where(Task.assigned_to == user.id)
     return [{"id": t.id, "case_id": t.case_id, "agency": t.agency, "action": t.action, "status": t.status} for t in db.scalars(query.limit(100))]
 

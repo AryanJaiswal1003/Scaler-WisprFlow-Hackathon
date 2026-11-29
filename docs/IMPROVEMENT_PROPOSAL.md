@@ -63,7 +63,7 @@ Legend: **P0** must fix · **P1** should fix · **P2** nice to have. Status: ✅
 | BE-10 | P2 | Missing indexes: `citizen_cases.issue_id`, `outbox_events.published_at`, consent composite, `case_events(case_id,kind)`, `notifications.case_id` | Code | ✅ (agent) |
 | BE-11 | P1 | Export GETs write audit rows/notifications on every call (prefetch/retry spam) | Reproduced live | ✅ export text/JSON/PDF are POST; GET returns 405 |
 | BE-12 | P1 | Auth rate limit counted every attempt per IP, including valid session refreshes: 99 refreshes got 429 during the E2E run and logged citizens out (one carrier-NAT IP = one village) | Reproduced in E2E | ✅ valid refresh tokens never throttled; only failed logins/refreshes count; 10 failed logins per account per 15 min. 🔜 trusted-proxy config |
-| BE-13 | P2 | Unbounded lists (timeline, feedback, messages); `/officer/tasks` `limit(100)` without ORDER BY | Code | 🔜 |
+| BE-13 | P2 | Unbounded lists (timeline, feedback, messages); `/officer/tasks` `limit(100)` without ORDER BY | Code | ✅ timeline and decisions capped at the newest 500; officer queue ordered open-first, newest-first. Conversation messages are bounded by the intake flow itself |
 | BE-14 | P2 | Refresh-token rotation has no reuse detection | Code | ✅ a rotated token presented again (after a 30 s race window) revokes the session |
 
 ## 4. Platform / DevEx
@@ -76,7 +76,7 @@ Legend: **P0** must fix · **P1** should fix · **P2** nice to have. Status: ✅
 | PL-4 | P1 | Playwright can only use its own downloaded browser or branded channels; when the download is blocked nothing runs | ✅ `NAGARSUNO_PLAYWRIGHT_EXECUTABLE` runs the suite on any installed Chromium-based browser |
 | PL-5 | P1 | Bundle: CopilotKit (mermaid, shiki) and its CSS were wired into every page | ✅ RTI panel + CopilotKit CSS lazy-loaded only when the RTI agent is configured; prompt-kit markdown/shiki removed; CopilotKit dev inspector disabled on citizen pages |
 | PL-6 | P2 | Python 3.14 has no wheels for some deps; README should pin 3.12 (`uv venv --python 3.12`) | ✅ `docs/LOCAL_RUN.md` |
-| PL-7 | P2 | No CI workflow; no pre-commit | 🔜 |
+| PL-7 | P2 | No CI workflow; no pre-commit | ✅ `.github/workflows/ci.yml`: backend tests + migration round-trip, web unit tests + build, live API smoke + Playwright on a fresh database (simulated locally; not yet run on GitHub). Pre-commit not added |
 
 ## 5. Enhancements (product)
 
