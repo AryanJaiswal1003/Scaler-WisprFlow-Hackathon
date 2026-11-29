@@ -148,6 +148,23 @@ export function useVoiceInput({ serverAvailable, language, beforeStart, onFinal,
 }
 
 /** Reads text aloud with the device voice; used for every assistant question. */
+const NATURAL_VOICE = /natural|neural|google|premium|enhanced|online/i
+
+/**
+ * The voice that sounds most like a person for this language: an exact match
+ * (Android writes "hi_IN"), then the bare language, preferring natural or
+ * neural voices. Never a voice of another language, which would mangle Hindi
+ * or Kannada words.
+ */
+export function pickVoice(voices: readonly SpeechSynthesisVoice[], lang: string): SpeechSynthesisVoice | undefined {
+  const wanted = lang.toLowerCase()
+  const base = wanted.split("-")[0]
+  const tag = (voice: SpeechSynthesisVoice) => voice.lang.toLowerCase().replace("_", "-")
+  const exact = voices.filter((voice) => tag(voice) === wanted)
+  const loose = exact.length ? exact : voices.filter((voice) => tag(voice) === base || tag(voice).startsWith(`${base}-`))
+  return loose.find((voice) => NATURAL_VOICE.test(voice.name)) ?? loose[0]
+}
+
 export function useSpeak(language?: string) {
   const supported = typeof window !== "undefined" && "speechSynthesis" in window
   const [speakingId, setSpeakingId] = useState<string | null>(null)
@@ -159,7 +176,7 @@ export function useSpeak(language?: string) {
     const utterance = new SpeechSynthesisUtterance(text)
     utterance.lang = speechLocale(language)
     utterance.rate = 0.92
-    const voice = window.speechSynthesis.getVoices().find((item) => item.lang === utterance.lang)
+    const voice = pickVoice(window.speechSynthesis.getVoices(), utterance.lang)
     if (voice) utterance.voice = voice
     utterance.onend = () => setSpeakingId(null)
     utterance.onerror = () => setSpeakingId(null)

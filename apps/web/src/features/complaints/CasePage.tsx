@@ -1,8 +1,9 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { lazy, Suspense, useEffect, useState } from "react"
 import { useTranslation } from "react-i18next"
-import { Link, useParams } from "react-router-dom"
+import { Link, useLocation, useParams } from "react-router-dom"
 import { useAuth } from "../../auth"
+import { When } from "../../components/civic"
 import { codeLabel, control, eventLabel, textValue } from "../../components/form"
 import { Button, CaptureList, DecisionLine, DimensionList, EmptyState, Field, Notice, PrivateImage, ResponsibilityList, RuleTrace, StatusLine, Surface } from "../../components/ui"
 import type { Assessment, Capabilities, CaseDetail, CitizenDecision, DirectoryEntry, Escalation, EscalationSummary, EvidenceMeta, Related, Resolution, ResolutionChecks, ResolutionVersion, RoutingTask, TimelineEvent } from "../../domain"
@@ -24,6 +25,8 @@ function failure(error: unknown, fallback: string) {
 export function CasePage({ desk }: { desk: "citizen" | "officer" }) {
   const { caseId = "" } = useParams()
   const { t } = useTranslation()
+  // Arriving straight from "Yes, send my complaint": say thank you like a person would.
+  const justSent = Boolean((useLocation().state as { justSent?: boolean } | null)?.justSent)
   const queryClient = useQueryClient()
   const principal = useAuth((state) => state.principal)
   const [error, setError] = useState("")
@@ -287,7 +290,7 @@ export function CasePage({ desk }: { desk: "citizen" | "officer" }) {
           </div>
         ) : resolution.isError ? <p>{t("unavailable")}</p> : resolution.isPending ? <p>{t("loading")}</p> : <p>{t("noResolution")}</p>}
         <h3 className="serif text-2xl">{t("recordedDecisions")}</h3>
-        <ol className="grid gap-3">{(feedback.data ?? []).map((item) => <li key={item.id}><time dateTime={item.created_at}>{new Date(item.created_at).toLocaleString()}</time><p>{t("version")} {item.assessment_version}: <StatusLine code={item.decision} /></p><p>{item.comment}</p></li>)}</ol>
+        <ol className="grid gap-3">{(feedback.data ?? []).map((item) => <li key={item.id}><When value={item.created_at} /><p>{t("version")} {item.assessment_version}: <StatusLine code={item.decision} /></p><p>{item.comment}</p></li>)}</ol>
         {feedback.data?.length === 0 ? <p>{t("noDecisions")}</p> : null}
         <details className="rounded-2xl border border-line bg-elevated px-4 py-3" open={resolutionHistoryExpanded} onToggle={(event) => setResolutionHistoryExpanded(event.currentTarget.open)}>
           <summary className="cursor-pointer font-semibold text-navy">{t("history")} ({history.data?.length ?? 0})</summary>
@@ -297,7 +300,7 @@ export function CasePage({ desk }: { desk: "citizen" | "officer" }) {
               <li key={item.id} className="grid gap-1 border border-line bg-white px-3 py-2">
                 <p>{t("version")} {item.version}: <StatusLine code={item.outcome} officer={desk === "officer"} /></p>
                 {item.official_response ? <blockquote className="border-l-4 border-navy pl-3">{item.official_response}</blockquote> : null}
-                <time dateTime={item.created_at}>{new Date(item.created_at).toLocaleString()}</time>
+                <When value={item.created_at} />
                 <SnapshotTrace rulesVersion={item.rules_version} sourceHash={item.source_hash} />
                 <p>{item.explanation}</p>
                 {item.checks ? <CheckSummary checks={item.checks} tasks={data.tasks} work={data.work_evidence ?? []} citizenEvidence={data.evidence_ids ?? []} events={timeline.data ?? []} /> : null}
@@ -324,6 +327,12 @@ export function CasePage({ desk }: { desk: "citizen" | "officer" }) {
   if (!citizen) return <div className="grid min-w-0 gap-8">{fullRecord}<Notice>{error}</Notice></div>
   return (
     <div className="grid min-w-0 gap-8">
+      {justSent ? (
+        <section className="dusk-deep grain grid gap-1 rounded-civic-xl p-5 text-white shadow-civic-md" role="status" aria-labelledby="thanks-title">
+          <h2 id="thanks-title" className="type-card">{t("c_thanksSentTitle")}</h2>
+          <p className="text-[1.0625rem] leading-relaxed text-white/90">{t("c_thanksSent")}</p>
+        </section>
+      ) : null}
       <CitizenSummary data={data} resolution={resolution.data} onDecided={reload} />
       <details className="group min-w-0 rounded-civic-xl border border-line bg-surface/60 p-4 sm:p-5" open={escalating || undefined}>
         <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 font-semibold text-ink marker:content-none [&::-webkit-details-marker]:hidden">
@@ -478,7 +487,7 @@ function TimelineEntry({ item, tasks, work, officer }: { item: TimelineEvent; ta
       <div className="flex min-w-0 gap-3">
         <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-[#f3f4f6] text-sm font-semibold" aria-hidden="true">{label.slice(0, 1)}</span>
         <div className="min-w-0 flex-1">
-          <p className="text-sm"><span className="font-semibold">{label}</span> <span className="text-muted">· <time dateTime={item.created_at}>{new Date(item.created_at).toLocaleString()}</time></span></p>
+          <p className="text-sm"><span className="font-semibold">{label}</span> <span className="text-muted">· <When value={item.created_at} /></span></p>
           {assigned.length > 0 || photos.length > 0 ? null : <p className="mt-2">{prepared ? t("sentFalse") : item.detail}</p>}
           {replies.length > 0 ? (
             <ul className="mt-3 grid gap-2 border-l-2 border-line pl-3">

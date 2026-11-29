@@ -783,12 +783,12 @@ def test_conversation_supports_interface_language_prompts(client):
     assert hindi.status_code == 201
     body = hindi.json()
     assert body["language"] == "hi"
-    assert body["state"]["question"] == "विकल्पों में से श्रेणी चुनें।"
+    assert body["state"]["question"] == "आप किस समस्या के बारे में बताना चाहते हैं? अपने शब्दों में बताइए।"
     next_turn = client.post(f"/api/v1/conversations/{body['id']}/messages", headers={**owner, "Idempotency-Key": "hindi-category"}, json={"content": "pothole", "expected_revision": body["revision"]}).json()
-    assert next_turn["state"]["question"] == "कृपया समस्या कम से कम 10 अक्षरों में बताएं।"
+    assert next_turn["state"]["question"] == "थोड़ा और बताइए? आपको क्या दिख रहा है, और कब से?"
     kannada = client.post("/api/v1/conversations", headers=owner, json={"language": "kn"})
     assert kannada.status_code == 201
-    assert kannada.json()["state"]["question"] == "ಆಯ್ಕೆಗಳಿಂದ ವರ್ಗವನ್ನು ಆರಿಸಿ."
+    assert kannada.json()["state"]["question"] == "ನೀವು ಯಾವ ಸಮಸ್ಯೆಯ ಬಗ್ಗೆ ಹೇಳಲು ಬಯಸುತ್ತೀರಿ? ನಿಮ್ಮ ಮಾತಿನಲ್ಲೇ ಹೇಳಿ."
     assert client.post("/api/v1/conversations", headers=owner, json={"language": "fr-CA"}).status_code == 422
 
 def test_expired_memory_cleanup_preserves_other_data(client):

@@ -50,7 +50,7 @@ test("citizen geotagged complaint survives review and lands on the map", async (
   await expect(chat.getByText("What kind of problem is it?")).toHaveCount(0)
   await expect(page.getByRole("radio", { name: "Pothole" })).toHaveCount(0)
 
-  const question = page.locator("form").getByText(/^Where is it\? Name a road/)
+  const question = page.locator("form").getByText(/^Thank you\. Where is it\? Name a road/)
   await expect(question).toBeVisible({ timeout: 30_000 })
   const box = page.getByRole("textbox", { name: "Your answer" })
   await box.click()

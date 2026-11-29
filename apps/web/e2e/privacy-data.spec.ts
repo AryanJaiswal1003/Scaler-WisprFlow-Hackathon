@@ -23,9 +23,9 @@ test("privacy, data, and memory pages stay readable on mobile", async ({ page })
 
   await page.goto("/app/privacy")
   await expect(page.getByRole("heading", { name: "Privacy", exact: true })).toBeVisible({ timeout: 30_000 })
-  await expect(page.getByText("Process microphone audio")).toHaveCount(0)
+  await expect(page.getByText("Process microphone audio", { exact: true })).toHaveCount(0)
   await page.locator("summary").filter({ hasText: /^Consent choices/ }).click()
-  await expect(page.getByText("Process microphone audio")).toBeVisible()
+  await expect(page.getByText("Process microphone audio", { exact: true })).toBeVisible()
   await expectNoHorizontalOverflow(page, "/app/privacy")
 
   await page.goto("/app/data")

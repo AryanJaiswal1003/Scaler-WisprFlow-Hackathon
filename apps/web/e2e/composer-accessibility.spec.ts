@@ -78,7 +78,7 @@ test("public landing composer uses chatbox controls and sends typed text straigh
   const chat = page.getByRole("region", { name: "Your report", exact: true })
   await expect(chat.getByText(typedReport, { exact: true })).toBeVisible({ timeout: 30_000 })
   await expect(chat.getByText("Understood, this is about: Streetlight")).toBeVisible()
-  await expect(page.locator("form").getByText(/^Where is it\? Name a road/)).toBeVisible()
+  await expect(page.locator("form").getByText(/^You said it is beside the park entrance\. Is that the place\?/)).toBeVisible()
   await expect(page.getByRole("textbox", { name: "Your answer" })).toHaveValue("")
   const citizenNav = page.getByRole("navigation", { name: "NagarSuno" })
   await expect(citizenNav.getByRole("link", { name: "Report", exact: true })).toBeVisible()
@@ -116,8 +116,8 @@ test("home composer shows mic beside send and carries typed text into the report
   await expect(page.getByRole("button", { name: "Send answer" })).toBeDisabled()
   await expect(await chooseCategory(page, "Road damage")).toBeChecked()
   await page.getByRole("button", { name: "Send answer" }).click()
-  // The description from Home was kept, so the next question is the place.
-  await answer(page, /^Where is it\? Name a road/, "Near the demonstration market in Bengaluru")
+  // The description from Home was kept, so the next question is the place; it was heard in the sentence, and another place can still be typed.
+  await answer(page, /^You said it is beside the bus stop\. Is that the place\?/, "Near the demonstration market in Bengaluru")
   const review = page.getByRole("region", { name: "Check your report" })
   await expect(review).toBeVisible({ timeout: 30_000 })
   await expect(review.getByRole("textbox", { name: "Description" })).toHaveValue(typedReport)
@@ -140,8 +140,8 @@ test("home photo button carries a selected photo into the draft photo uploader",
 
   await expect(await chooseCategory(page, "Pothole")).toBeChecked()
   await page.getByRole("button", { name: "Send answer" }).click()
-  await answer(page, /^Tell us what you see/, "The pothole is open and unsafe near the crossing.")
-  await answer(page, /^Where is it\? Name a road/, "Near the demonstration market in Bengaluru")
+  await answer(page, /^Could you tell me a little more\?/, "The pothole is open and unsafe near the crossing.")
+  await answer(page, /^You said it is near the crossing\. Is that the place\?/, "Near the demonstration market in Bengaluru")
 
   const review = page.getByRole("region", { name: "Check your report" })
   await expect(review).toBeVisible({ timeout: 30_000 })
@@ -170,7 +170,7 @@ test("mobile report composer keeps accessible mic, send, and photo controls", as
   await expect(page.getByRole("button", { name: "Send answer" })).toBeDisabled()
   await expect(await chooseCategory(page, "Pothole")).toBeChecked()
   await page.getByRole("button", { name: "Send answer" }).click()
-  await expect(page.locator("form").getByText(/^Tell us what you see/)).toBeVisible({ timeout: 30_000 })
+  await expect(page.locator("form").getByText(/^Could you tell me a little more\?/)).toBeVisible({ timeout: 30_000 })
 
   const answerBox = page.getByRole("textbox", { name: "Your answer" })
   await expect(answerBox).toBeVisible()
@@ -190,7 +190,7 @@ test("mobile report composer keeps accessible mic, send, and photo controls", as
   await expect(page.getByRole("button", { name: "Send answer" })).toBeEnabled()
   await expect(page.getByRole("button", { name: "Speak" })).toBeVisible()
   await page.getByRole("button", { name: "Send answer" }).click()
-  await answer(page, /^Where is it\? Name a road/, "Near the demonstration market in Bengaluru")
+  await answer(page, /^You said it is beside the bus stop\. Is that the place\?/, "Near the demonstration market in Bengaluru")
 
   const review = page.getByRole("region", { name: "Check your report" })
   await expect(review).toBeVisible({ timeout: 30_000 })
@@ -220,11 +220,11 @@ test("Hindi interface can start backend-backed report intake with localized prom
   await expect(page.locator("form").getByText("किस तरह की समस्या है?").first()).toBeVisible({ timeout: 30_000 })
   await expect(await chooseCategory(page, "गड्ढा")).toBeChecked()
   await page.getByRole("button", { name: "उत्तर भेजें" }).click()
-  await expect(page.locator("form").getByText("आप क्या देख रहे हैं, बताइए। समस्या क्या है?")).toBeVisible({ timeout: 30_000 })
+  await expect(page.locator("form").getByText("थोड़ा और बताइए? आपको क्या दिख रहा है, और कब से?")).toBeVisible({ timeout: 30_000 })
   const answerBox = page.getByRole("textbox", { name: "आपका उत्तर" })
   await expect(answerBox).toBeVisible()
   await answerBox.fill("सड़क पर बड़ा गड्ढा है और पानी भरा है")
   await page.getByRole("button", { name: "उत्तर भेजें" }).click()
   await expect(page.getByRole("region", { name: "आपकी शिकायत", exact: true }).getByText("सड़क पर बड़ा गड्ढा है और पानी भरा है")).toBeVisible({ timeout: 30_000 })
-  await expect(page.locator("form").getByText(/^यह कहाँ है/)).toBeVisible({ timeout: 30_000 })
+  await expect(page.locator("form").getByText(/^धन्यवाद। यह कहाँ है/)).toBeVisible({ timeout: 30_000 })
 })

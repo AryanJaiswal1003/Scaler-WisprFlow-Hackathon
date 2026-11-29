@@ -14,6 +14,7 @@ import { cn } from "@/lib/utils"
 import { JOURNEY_STAGES } from "@/features/citizen/journey"
 import { recordVoiceConsent, useSpeak, useVoiceInput } from "@/services/voice"
 import { codeLabel } from "./form"
+import { relativeTime } from "@/features/report/human"
 
 export const CATEGORY_ICONS: Record<string, LucideIcon> = {
   pothole: TrafficCone,
@@ -91,6 +92,15 @@ export function CategoryTiles({ categories, value, onChange, name = "category", 
 }
 
 /** "Listen" button that reads a question aloud in the interface language. */
+/** "3 hours ago" the way people say it; the exact date and time stay in the tooltip and markup. */
+export function When({ value, className }: { value: string; className?: string }) {
+  const { i18n } = useTranslation()
+  const language = i18n.resolvedLanguage ?? "en"
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return null
+  return <time dateTime={value} title={date.toLocaleString(`${language}-IN`)} className={className}>{relativeTime(value, language)}</time>
+}
+
 export function ListenButton({ id, text, className, tone = "light" }: { id: string; text: string; className?: string; tone?: "light" | "dark" }) {
   const { t, i18n } = useTranslation()
   const { supported, speakingId, speak } = useSpeak(i18n.resolvedLanguage)

@@ -145,7 +145,7 @@ export type Conversation = {
   id: string
   mode: string
   language?: string
-  state: { pending?: string; question?: string; category?: string; description?: string; location?: string; _workflow_revision?: number }
+  state: { pending?: string; question?: string; category?: string; category_inferred?: boolean; heard_location?: string; description?: string; location?: string; _workflow_revision?: number }
   revision: number
   draft_id: string | null
   case_id?: string | null

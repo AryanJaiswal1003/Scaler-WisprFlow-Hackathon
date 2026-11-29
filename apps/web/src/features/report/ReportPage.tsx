@@ -2,6 +2,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { Building2, Camera, CircleCheck, ClipboardCheck, LoaderCircle, LocateFixed, MapPin, MessageCircle, Send, Trash2, TriangleAlert } from "lucide-react"
 import { useEffect, useRef, useState } from "react"
 import { useTranslation } from "react-i18next"
+import type { TFunction } from "i18next"
 import { Link, useNavigate, useParams } from "react-router-dom"
 import { ChatContainerContent, ChatContainerRoot, ChatContainerScrollAnchor } from "@/components/kit/chat-container"
 import { Message, MessageContent } from "@/components/kit/message"
@@ -19,9 +20,13 @@ import { currentInterfaceLanguage } from "../../i18n"
 import { ApiError, api, apiBlob } from "../../services/api"
 import { rememberKey } from "../../services/keys"
 import { clearPendingEvidence, loadPendingEvidence, savePendingEvidence } from "../../services/pendingEvidence"
+import { errorKey, humanThread, type ThreadMessage } from "./human"
 import { startReport, takeQuickText } from "./start"
 
-function failure(error: unknown, fallback: string) {
+/** A failure in words people can act on; an unexpected server message is kept as a last resort. */
+function failure(error: unknown, fallback: string, t: TFunction) {
+  const key = errorKey(error)
+  if (key !== "c_somethingWrong") return t(key)
   return error instanceof ApiError ? error.message || fallback : fallback
 }
 
@@ -69,7 +74,7 @@ export function ReportStart() {
     started.current = true
     startReport({ language: currentInterfaceLanguage(i18n.resolvedLanguage ?? i18n.language) })
       .then((id) => navigate(`/app/report/${id}`, { replace: true }))
-      .catch((caught) => setError(failure(caught, t("c_somethingWrong"))))
+      .catch((caught) => setError(failure(caught, t("c_somethingWrong"), t)))
   }, [i18n.language, i18n.resolvedLanguage, navigate, t])
   return (
     <div className="mx-auto grid max-w-xl gap-4 pt-10">
@@ -123,7 +128,7 @@ export function ReportPage() {
       await refresh()
     } catch (caught) {
       if (caught instanceof ApiError && caught.status === 409) await refresh()
-      setError(failure(caught, t("conflict")))
+      setError(failure(caught, t("conflict"), t))
     } finally {
       setSending(false)
     }
@@ -142,20 +147,30 @@ export function ReportPage() {
       await savePendingEvidence(file)
       setPhotoNote(file.name)
     } catch (caught) {
-      setError(failure(caught, t("c_somethingWrong")))
+      setError(failure(caught, t("c_somethingWrong"), t))
     }
   }
 
   if (!data) return conversation.isError ? <Notice>{t("c_somethingWrong")}</Notice> : <LoadingLine />
   const current = stepFor(data, draft.data)
-  const question = pending ? t(`c_q_${pending}`, { defaultValue: data.clarification?.question || data.state.question || "" }) : ""
-  // When the category was inferred from the citizen's own words, replace the
-  // now-answered "choose a category" prompt with a plain acknowledgement.
-  const raw = data.messages ?? []
-  const inferred = Boolean((data.state as { category_inferred?: boolean }).category_inferred) && data.state.category
-  const thread = inferred && raw[0]?.role === "assistant"
-    ? [raw[1], { role: "assistant", content: t("c_gotCategory", { category: codeLabel(t, "category", data.state.category) }) }, ...raw.slice(2)].filter(Boolean)
-    : raw
+  // A place the citizen already said is offered back instead of asked from scratch.
+  const heardPlace = pending === "location" ? data.state.heard_location : undefined
+  const question = heardPlace
+    ? t("c_q_locationHeard", { place: heardPlace })
+    : pending ? t(`c_q_${pending}`, { defaultValue: data.clarification?.question || data.state.question || "" }) : ""
+  const knownCategory = data.state.category && categories.includes(data.state.category) ? data.state.category : undefined
+  const told: ThreadMessage[] = humanThread(data.messages ?? [], {
+    category: knownCategory,
+    inferred: Boolean(data.state.category_inferred),
+    words: {
+      intro: t("c_helperIntro"),
+      care: (category) => t(`c_care_${category}`, { defaultValue: t("c_care_other") }),
+      danger: t("c_care_danger"),
+      understood: (category) => t("c_gotCategory", { category: codeLabel(t, "category", category) }),
+    },
+  })
+  // A person would not ask "where?" and then "is it here?"; the heard place replaces the generic question.
+  const thread = heardPlace && told.at(-1)?.role === "assistant" ? [...told.slice(0, -1), { role: "assistant", content: question }] : told
   return (
     <div className="mx-auto grid w-full max-w-5xl gap-6">
       <header className="grid gap-4">
@@ -170,23 +185,35 @@ export function ReportPage() {
               {thread.map((message, index) => {
                 const mine = message.role !== "assistant"
                 const content = mine && categories.includes(message.content) ? codeLabel(t, "category", message.content) : message.content
+                // Consecutive helper lines read as one turn: the name on the first, the face and one Listen on the last.
+                const firstOfTurn = thread[index - 1]?.role !== message.role
+                const lastOfTurn = thread[index + 1]?.role !== message.role
+                let start = index
+                while (!mine && start > 0 && thread[start - 1].role === "assistant") start -= 1
+                const turnText = thread.slice(start, index + 1).map((line) => line.content).join(" ")
                 return (
-                  <Message key={`${message.role}-${index}`} className={cn("items-end", mine ? "flex-row-reverse" : "")}>
-                    <span className={cn("grid size-9 shrink-0 place-items-center rounded-full text-sm font-semibold", mine ? "bg-plum text-white" : "dusk-gradient grain text-white")} aria-hidden="true">
-                      {mine ? t("c_you").slice(0, 1) : "N"}
-                    </span>
+                  <Message key={`${message.role}-${index}`} className={cn("items-end", mine ? "flex-row-reverse" : "", !firstOfTurn ? "-mt-2.5" : "")}>
+                    {mine ? (
+                      <span className="grid size-9 shrink-0 place-items-center rounded-full bg-plum text-sm font-semibold text-white" aria-hidden="true">{t("c_you").slice(0, 1)}</span>
+                    ) : lastOfTurn ? <HelperFace /> : <span className="size-9 shrink-0" aria-hidden="true" />}
                     <div className={cn("grid max-w-[85%] gap-1.5", mine ? "justify-items-end" : "")}>
-                      <span className="sr-only">{mine ? t("c_you") : t("c_assistant")}:</span>
-                      <MessageContent className={cn("rounded-3xl px-4 py-2.5 text-[1.0625rem] leading-relaxed", mine ? "rounded-br-lg bg-plum text-white" : "rounded-bl-lg bg-secondary text-ink")}>{content}</MessageContent>
-                      {!mine ? <ListenButton id={`m-${index}`} text={message.content} className="w-fit" /> : null}
+                      {!mine && firstOfTurn ? <span className="text-sm font-semibold text-muted">{t("c_helperName")}</span> : null}
+                      <span className="sr-only">{mine ? t("c_you") : t("c_helperName")}:</span>
+                      <MessageContent className={cn("rounded-3xl px-4 py-2.5 text-[1.0625rem] leading-relaxed", mine ? "rounded-br-lg bg-plum text-white" : "bg-secondary text-ink", !mine && lastOfTurn ? "rounded-bl-lg" : "")}>{content}</MessageContent>
+                      {!mine && lastOfTurn ? <ListenButton id={`m-${index}`} text={turnText} className="w-fit" /> : null}
                     </div>
                   </Message>
                 )
               })}
               {sending ? (
                 <Message className="items-end">
-                  <span className="dusk-gradient grain grid size-9 shrink-0 place-items-center rounded-full text-sm font-semibold text-white" aria-hidden="true">N</span>
-                  <MessageContent className="rounded-3xl rounded-bl-lg bg-secondary px-4 py-3"><LoaderCircle className="size-5 animate-spin text-muted" aria-label={t("c_loading")} /></MessageContent>
+                  <HelperFace />
+                  <MessageContent className="rounded-3xl rounded-bl-lg bg-secondary px-4 py-3.5" role="status">
+                    <span className="sr-only">{t("c_helperTyping")}</span>
+                    <span className="flex items-center gap-1.5" aria-hidden="true">
+                      {[0, 1, 2].map((dot) => <span key={dot} className="size-2 rounded-full bg-muted motion-safe:animate-bounce" style={{ animationDelay: `${dot * 150}ms` }} />)}
+                    </span>
+                  </MessageContent>
                 </Message>
               ) : null}
               <ChatContainerScrollAnchor />
@@ -206,6 +233,14 @@ export function ReportPage() {
                 <p className="type-card text-[#fff6ec]">{question}</p>
                 <ListenButton id="question" text={question} tone="dark" />
               </div>
+              {heardPlace ? (
+                <div className="grid gap-2">
+                  <button type="button" disabled={sending} onClick={() => void send(heardPlace)} className="inline-flex min-h-12 w-fit items-center gap-2 rounded-full bg-[#fff6ec] px-6 font-semibold text-plum shadow-civic-sm disabled:opacity-40">
+                    <MapPin className="size-5" aria-hidden="true" />{t("c_yesThatPlace")}
+                  </button>
+                  <p className="text-[#fbe9da]">{t("c_orTypePlace")}</p>
+                </div>
+              ) : null}
               {pending === "category" ? (
                 <div className="rounded-civic-lg bg-surface p-3 sm:p-4">
                   <CategoryTiles categories={categories} value={answer} onChange={setAnswer} legend={t("c_q_category")} />
@@ -238,11 +273,24 @@ export function ReportPage() {
 
         {data.draft_id ? (
           <div className="order-1 lg:order-2">
-            <DraftPanel draftId={data.draft_id} userId={userId} onSubmitted={(caseId) => navigate(`/app/complaints/${caseId}`)} />
+            <DraftPanel draftId={data.draft_id} userId={userId} onSubmitted={(caseId) => navigate(`/app/complaints/${caseId}`, { state: { justSent: true } })} />
           </div>
         ) : null}
       </div>
     </div>
+  )
+}
+
+/** Sahayak's face: a friendly, simple drawing instead of a letter, so the helper reads as someone talking. */
+function HelperFace() {
+  return (
+    <span className="dusk-gradient grain grid size-9 shrink-0 place-items-center rounded-full text-white" aria-hidden="true">
+      <svg viewBox="0 0 24 24" className="size-6" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
+        <circle cx="8.5" cy="10" r="1.1" fill="currentColor" stroke="none" />
+        <circle cx="15.5" cy="10" r="1.1" fill="currentColor" stroke="none" />
+        <path d="M7.5 14.5c1.2 1.6 2.7 2.4 4.5 2.4s3.3-.8 4.5-2.4" />
+      </svg>
+    </span>
   )
 }
 
@@ -315,7 +363,7 @@ function DraftPanel({ draftId, userId, onSubmitted }: { draftId: string; userId?
       setForm(fresh)
       return fresh
     } catch (caught) {
-      setError(failure(caught, t("conflict")))
+      setError(failure(caught, t("conflict"), t))
       return null
     }
   }
@@ -341,7 +389,7 @@ function DraftPanel({ draftId, userId, onSubmitted }: { draftId: string; userId?
       onSubmitted(created.id)
     } catch (caught) {
       if (caught instanceof ApiError && caught.status === 409) setError(t("staleApproval"))
-      else setError(failure(caught, t("conflict")))
+      else setError(failure(caught, t("conflict"), t))
     } finally {
       setSending(false)
     }
@@ -352,6 +400,17 @@ function DraftPanel({ draftId, userId, onSubmitted }: { draftId: string; userId?
         <h2 id="review-title" className="type-section text-plum">{t("c_reviewTitle")}</h2>
         <p className="mt-1 text-muted">{t("c_reviewLead")}</p>
       </div>
+
+      {saved?.location ? (
+        <section className="grid gap-2 rounded-civic-lg bg-peach/60 p-4" aria-labelledby="read-back-title">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 id="read-back-title" className="type-label text-plum">{t("c_readBackTitle")}</h3>
+            <ListenButton id="read-back" text={`${t("c_readBackTitle")}. ${t("c_readBack", { problem: t(`c_cathint_${saved.category}`, { defaultValue: codeLabel(t, "category", saved.category) }), place: saved.location })} ${t("c_readBackAsk")}`} />
+          </div>
+          <p className="text-[1.0625rem] font-semibold leading-relaxed text-ink">{t("c_readBack", { problem: t(`c_cathint_${saved.category}`, { defaultValue: codeLabel(t, "category", saved.category) }), place: saved.location })}</p>
+          <p className="text-muted">{t("c_readBackAsk")}</p>
+        </section>
+      ) : null}
 
       <div className="grid gap-2">
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -507,7 +566,7 @@ function PhotoSection({ draftId, evidenceIds, description, onChanged }: { draftI
       setFile(null)
       onChanged()
     } catch (caught) {
-      setError(failure(caught, t("uploadFailed")))
+      setError(failure(caught, t("uploadFailed"), t))
     } finally {
       setBusy(false)
     }
@@ -669,7 +728,7 @@ function EvidenceCard({ evidenceId, alt, onRemoved }: { evidenceId: string; alt:
       const created = await api<Job>(`/api/v1/evidence/${evidenceId}/analysis-jobs`, { method: "POST", headers: { "Idempotency-Key": key }, body: JSON.stringify({ provider: "keyless", share_with_google: false }) })
       setJobId(created.id)
     } catch (caught) {
-      setError(failure(caught, t("unavailable")))
+      setError(failure(caught, t("unavailable"), t))
     }
   }
   async function cancel() {
@@ -678,7 +737,7 @@ function EvidenceCard({ evidenceId, alt, onRemoved }: { evidenceId: string; alt:
     try {
       await api(`/api/v1/jobs/${job.data.id}/cancel`, { method: "POST" })
     } catch (caught) {
-      setError(failure(caught, t("unavailable")))
+      setError(failure(caught, t("unavailable"), t))
     }
   }
   async function remove() {
@@ -687,7 +746,7 @@ function EvidenceCard({ evidenceId, alt, onRemoved }: { evidenceId: string; alt:
       await api(`/api/v1/evidence/${evidenceId}`, { method: "DELETE" })
       onRemoved()
     } catch (caught) {
-      setError(failure(caught, t("unavailable")))
+      setError(failure(caught, t("unavailable"), t))
     }
   }
   const mediaType = meta.data?.media_type ?? ""

@@ -7,24 +7,26 @@ from .domain import route
 
 CATEGORIES = {"pothole", "road_damage", "water_leak", "waterlogging", "drainage", "sewage", "garbage", "streetlight", "other"}
 SUPPORTED_INTAKE_LANGUAGES = ("en", "hi", "kn")
+# Written the way a helpful person would ask: one question at a time, everyday
+# words, a thank-you before the next question.
 PROMPTS = {
     "en": {
-        "category": "Choose a category from the options.",
-        "description": "Please describe the issue in at least 10 characters.",
-        "location": "Where is the issue? Please give a location or landmark.",
-        "review": "Review the draft, edit it if needed, then confirm before submission.",
+        "category": "What problem do you want to tell us about? You can say it in your own words.",
+        "description": "Could you tell me a little more? What do you see, and since when?",
+        "location": "Thank you. Where is it? Name a road, shop, school or temple nearby.",
+        "review": "Thank you, I have written it down. Please check your report and send it.",
     },
     "hi": {
-        "category": "विकल्पों में से श्रेणी चुनें।",
-        "description": "कृपया समस्या कम से कम 10 अक्षरों में बताएं।",
-        "location": "समस्या कहाँ है? कृपया स्थान या पहचान बताएं।",
-        "review": "ड्राफ्ट देखें, जरूरत हो तो बदलें, फिर जमा करने से पहले पुष्टि करें।",
+        "category": "आप किस समस्या के बारे में बताना चाहते हैं? अपने शब्दों में बताइए।",
+        "description": "थोड़ा और बताइए? आपको क्या दिख रहा है, और कब से?",
+        "location": "धन्यवाद। यह कहाँ है? पास की कोई सड़क, दुकान, स्कूल या मंदिर बताइए।",
+        "review": "धन्यवाद, मैंने लिख लिया है। कृपया अपनी शिकायत देखिए और भेजिए।",
     },
     "kn": {
-        "category": "ಆಯ್ಕೆಗಳಿಂದ ವರ್ಗವನ್ನು ಆರಿಸಿ.",
-        "description": "ದಯವಿಟ್ಟು ಸಮಸ್ಯೆಯನ್ನು ಕನಿಷ್ಠ 10 ಅಕ್ಷರಗಳಲ್ಲಿ ವಿವರಿಸಿ.",
-        "location": "ಸಮಸ್ಯೆ ಎಲ್ಲಿದೆ? ದಯವಿಟ್ಟು ಸ್ಥಳ ಅಥವಾ ಗುರುತು ನೀಡಿ.",
-        "review": "ಕರಡು ಪರಿಶೀಲಿಸಿ, ಬೇಕಾದರೆ ತಿದ್ದುಪಡಿ ಮಾಡಿ, ನಂತರ ಸಲ್ಲಿಸುವ ಮೊದಲು ದೃಢೀಕರಿಸಿ.",
+        "category": "ನೀವು ಯಾವ ಸಮಸ್ಯೆಯ ಬಗ್ಗೆ ಹೇಳಲು ಬಯಸುತ್ತೀರಿ? ನಿಮ್ಮ ಮಾತಿನಲ್ಲೇ ಹೇಳಿ.",
+        "description": "ಇನ್ನೂ ಸ್ವಲ್ಪ ಹೇಳುತ್ತೀರಾ? ನಿಮಗೆ ಏನು ಕಾಣುತ್ತಿದೆ, ಎಷ್ಟು ದಿನದಿಂದ?",
+        "location": "ಧನ್ಯವಾದ. ಇದು ಎಲ್ಲಿದೆ? ಹತ್ತಿರದ ರಸ್ತೆ, ಅಂಗಡಿ, ಶಾಲೆ ಅಥವಾ ದೇವಸ್ಥಾನದ ಹೆಸರು ಹೇಳಿ.",
+        "review": "ಧನ್ಯವಾದ, ನಾನು ಬರೆದುಕೊಂಡಿದ್ದೇನೆ. ದಯವಿಟ್ಟು ನಿಮ್ಮ ದೂರನ್ನು ಪರಿಶೀಲಿಸಿ ಕಳುಹಿಸಿ.",
     },
 }
 
@@ -115,9 +117,48 @@ def infer_category(text: str) -> str | None:
     return best
 
 
+# Place phrases in a first free-text message ("near the bus stop", "स्कूल के पास",
+# "ಶಾಲೆಯ ಹತ್ತಿರ"). The result is only offered back to the citizen as a
+# suggestion; it never fills the location without their confirmation.
+_EN_PLACE = re.compile(
+    r"\b(near|opposite|behind|beside|next to|in front of|outside|at|on|in)\s+(.+?)"
+    r"(?=[,.;:!?\n]|\s+(?:and|but|since|for|from|because|which|where|is|are|was|has|have|it|there)\b|$)",
+    re.IGNORECASE,
+)
+_EN_NOT_PLACE = {
+    "night", "day", "days", "morning", "evening", "afternoon", "week", "weeks", "month", "months", "year",
+    "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday", "all", "time", "times",
+    "least", "once", "last", "this", "that", "two", "three", "four", "five", "many", "some", "front",
+}
+_HI_PLACE = re.compile(r"((?:\S+\s+)?\S+)\s+(के\s+(?:पास|सामने|पीछे|बगल\s+में|नज़दीक|नजदीक|आगे)|ke\s+(?:paas|pass|pas|samne|saamne|peeche|piche))(?!\S)", re.IGNORECASE)
+_KN_PLACE = re.compile(r"((?:\S+\s+)?\S+)\s+(ಹತ್ತಿರ|ಬಳಿ|ಎದುರು|ಮುಂದೆ|ಹಿಂದೆ|ಪಕ್ಕ)(?!\S)")
+_ARTICLES = {"the", "a", "an", "our", "my", "your", "their"}
+
+
+def infer_location(text: str) -> str | None:
+    """Return the place phrase a citizen already gave in their own words, or None."""
+    cleaned = " ".join(unicodedata.normalize("NFC", text).split())
+    found: list[tuple[int, str]] = []
+    for match in _EN_PLACE.finditer(cleaned):
+        words = match.group(2).split()
+        head = next((word.lower() for word in words if word.lower() not in _ARTICLES), "")
+        if words and head and head not in _EN_NOT_PLACE and len(words) <= 10 and not head.isdigit():
+            found.append((match.start(), f"{match.group(1)} {match.group(2)}"))
+            break
+    for pattern in (_HI_PLACE, _KN_PLACE):
+        match = pattern.search(cleaned)
+        if match:
+            found.append((match.start(), f"{match.group(1)} {match.group(2)}"))
+    if not found:
+        return None
+    phrase = min(found)[1].strip()
+    return phrase[:120] if len(phrase) >= 3 else None
+
+
 class IntakeState(TypedDict, total=False):
     category: str
     category_inferred: bool
+    heard_location: str
     description: str
     location: str
     language: str

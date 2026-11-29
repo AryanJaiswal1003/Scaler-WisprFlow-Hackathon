@@ -29,7 +29,7 @@ from .account_deletion import account_status, close_account
 from .issue_links import exact_reader, history_view, issue_view, nearby_candidates, recurrence_view, visible_issue
 from .vision import EVIDENCE_MEDIA_TYPES, MAX_UPLOAD_BYTES, InvalidImage, assess_keyless, image_evidence, sanitize_citizen_evidence, sanitize_image
 from .image_capture import apply_to_draft, read_capture, with_capture
-from .intake import CATEGORIES, SUPPORTED_INTAKE_LANGUAGES, advance, infer_category
+from .intake import CATEGORIES, SUPPORTED_INTAKE_LANGUAGES, advance, infer_category, infer_location
 from .intake_checkpoint import current_clarification, resume_clarification, start_clarification
 from .approval_graph import build_graph
 from .checkpoints import checkpoint_store
@@ -995,8 +995,15 @@ def advance_conversation(c: Conversation, content: str, user: User, db: Session)
                 previous["category"] = code
             if len(value) >= 10 and not previous.get("description"):
                 previous["description"] = value
+            heard = infer_location(value)
+            if heard and not previous.get("location"):
+                previous["heard_location"] = heard
     else:
         previous[pending] = value
+        if pending == "location":
+            previous.pop("heard_location", None)
+        elif not previous.get("location") and (heard := infer_location(value)):
+            previous["heard_location"] = heard
     state = advance(previous)
     state.update(resume_clarification(c.id, dict(c.state), state))
     c.state = state

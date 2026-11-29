@@ -8,7 +8,8 @@ import { FluidTabs } from "@/components/watermelon/fluid-tabs"
 import { NotificationStack } from "@/components/watermelon/notification-list"
 import { cn } from "@/lib/utils"
 import { useAuth } from "../../auth"
-import { CategoryBadge, JourneyTracker, LoadingLine, VoiceComposer } from "../../components/civic"
+import { CategoryBadge, JourneyTracker, LoadingLine, VoiceComposer, When } from "../../components/civic"
+import { relativeTime } from "../report/human"
 import { Notice } from "../../components/ui"
 import type { Capabilities, CaseOverview, CaseSummary, ConversationSummary, Draft, NotificationItem, Policy } from "../../domain"
 import { currentInterfaceLanguage } from "../../i18n"
@@ -34,11 +35,6 @@ export function stepOf(item: CaseOverview): NextStep {
   return isNextStep(item.next_step) ? item.next_step : nextStepFromStatus(item.status)
 }
 
-function shortDate(value: string | undefined, language: string) {
-  if (!value) return ""
-  const date = new Date(value)
-  return Number.isNaN(date.getTime()) ? "" : date.toLocaleDateString(language, { day: "numeric", month: "short" })
-}
 
 function ComplaintCard({ item, language }: { item: CaseOverview; language: string }) {
   const { t } = useTranslation()
@@ -49,7 +45,7 @@ function ComplaintCard({ item, language }: { item: CaseOverview; language: strin
     <li className={cn("rise grid gap-4 rounded-civic-xl border bg-surface p-5 shadow-civic-sm transition hover:shadow-civic-md", state.needsYou ? "border-ember/50 ring-4 ring-peach" : "border-line")}>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <CategoryBadge category={item.category} />
-        {item.created_at ? <span className="text-sm text-muted">{t("c_reportedOn", { date: shortDate(item.created_at, language) })}</span> : null}
+        {item.created_at ? <span className="text-sm text-muted">{t("c_reportedOn", { date: relativeTime(item.created_at, language) })}</span> : null}
       </div>
       <div className="grid gap-1.5">
         <Link to={`/app/complaints/${item.id}`} className="type-card line-clamp-3 text-plum hover:underline">{item.description}</Link>
@@ -138,7 +134,7 @@ export function Home() {
   const updates = (notifications.data ?? []).slice(0, 4).map((note) => ({
     id: note.id,
     title: note.message,
-    time: new Date(note.created_at).toLocaleString(language, { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }),
+    time: relativeTime(note.created_at, language),
     to: note.case_id ? `/app/complaints/${note.case_id}` : undefined,
     unread: !note.read_at,
   }))
@@ -242,7 +238,7 @@ export function Home() {
 }
 
 export function Notifications({ caseBase = "/app/complaints" }: { caseBase?: string }) {
-  const { t, i18n } = useTranslation()
+  const { t } = useTranslation()
   const id = useAuth((state) => state.principal?.id)
   const queryClient = useQueryClient()
   const notes = useQuery({ queryKey: ["notifications", id], queryFn: () => api<NotificationItem[]>("/api/v1/notifications"), refetchInterval: 20000 })
@@ -272,7 +268,7 @@ export function Notifications({ caseBase = "/app/complaints" }: { caseBase?: str
               <div className="min-w-0">
                 <p className={cn("leading-snug", note.read_at ? "text-ink" : "font-semibold text-ink")}>{note.message}</p>
                 <p className="mt-1 text-sm text-muted">
-                  <time dateTime={note.created_at}>{new Date(note.created_at).toLocaleString(i18n.resolvedLanguage)}</time>
+                  <When value={note.created_at} />
                   {complaint ? <> · {complaint.description}</> : null}
                 </p>
               </div>

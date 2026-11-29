@@ -79,7 +79,30 @@ Legend: **P0** must fix · **P1** should fix · **P2** nice to have. Status: ✅
 | PL-6 | P2 | Python 3.14 has no wheels for some deps; README should pin 3.12 (`uv venv --python 3.12`) | ✅ `docs/LOCAL_RUN.md` |
 | PL-7 | P2 | No CI workflow; no pre-commit | ✅ `.github/workflows/ci.yml`: backend tests + migration round-trip, web unit tests + build, live API smoke + Playwright on a fresh database (simulated locally; not yet run on GitHub). Pre-commit not added |
 
-## 5. Enhancements (product)
+## 5. Human touch: sounding like a helpful person, not a form
+
+Found by walking the report flow as a first-time user: the helper was a letter "N", asked for the place after the citizen had already said it, and answered "two bikes fell" with the next form question.
+
+| # | Pri | Issue | Change | Status |
+|---|---|---|---|---|
+| HU-1 | P1 | Helper was a letter "N" with no name; people may think they are chatting with an officer | Named helper (Sahayak) with a face. Its first line says it is a computer program and that an officer reads the complaint | ✅ |
+| HU-2 | P1 | The place was asked again even when the first sentence said "near the bus stop" | `heard_location` from the citizen's own words (en/hi/kn), offered back with one tap: "Yes, that is the place" | ✅ |
+| HU-3 | P1 | "Two bikes fell" got no reaction | Injury and live-wire words (en/hi/kn) add one line: call 112 first if anyone needs help now | ✅ |
+| HU-4 | P2 | No acknowledgement of how the problem affects people | One caring line per category, after "Understood, this is about…" | ✅ |
+| HU-5 | P2 | Questions read like validation rules ("at least 10 characters") | Questions say thank you first and ask "what do you see, and since when?" (backend prompts and UI) | ✅ |
+| HU-6 | P2 | Spinner while waiting; every bubble had its own face and Listen button | Typing dots ("Sahayak is writing…"); grouped turns with one face and one Listen for the whole turn | ✅ |
+| HU-7 | P2 | Review screen was only a form | "What I understood" read-back sentence with Listen | ✅ |
+| HU-8 | P2 | Sending ended silently on the complaint page | Thank-you message saying where updates will appear | ✅ |
+| HU-9 | P2 | Timestamps like "11/29/2026, 8:04:21 PM" | "3 hours ago", "yesterday", "1 Sept" (Indian order) in en/hi/kn; exact time on hover | ✅ |
+| HU-10 | P2 | Failures showed English server text ("Conversation changed; reload before answering") | Plain localized sentences for offline, busy, server trouble and changed-elsewhere | ✅ (report flow) |
+| HU-11 | P2 | Read-aloud used the first voice for the language tag | Prefer natural/neural voices; accept `hi_IN` tags; never read Hindi in an English voice | ✅ |
+| HU-12 | P2 | Officer is faceless ("an officer") | Show the officer's name and role on the complaint. Needs an officer display-name field and the officers' agreement | 🔜 |
+| HU-13 | P2 | No idea how long a fix takes | "Street lights are usually fixed in about N days". Needs real service-level data; not invented | 🔜 |
+| HU-14 | P2 | Updates read like system events | Rewrite notifications as sentences ("The officer marked the water pipe work done") in the citizen's language | 🔜 |
+| HU-15 | P2 | People who spoke still have to read replies | When the last answer was spoken, read the reply aloud automatically (opt-out) | 🔜 |
+| HU-16 | P2 | Nobody follows up | A gentle reminder if "Is it fixed?" is unanswered after a few days | 🔜 |
+
+## 6. Enhancements (product)
 
 | # | Idea | Status |
 |---|---|---|

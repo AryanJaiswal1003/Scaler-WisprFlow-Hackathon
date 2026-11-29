@@ -71,16 +71,22 @@ test("a citizen reports in their own words, sends it, and disputes an unfinished
   await page.waitForURL(/\/app\/report\//, { timeout: 30_000 })
   await expect(page.getByText(words)).toBeVisible({ timeout: 20_000 })
   await expect(page.getByText("Understood, this is about: Pothole")).toBeVisible()
-  await expect(page.getByText("Choose a category from the options.")).toHaveCount(0)
+  await expect(page.getByText("What problem do you want to tell us about?")).toHaveCount(0)
   await expect(page.locator("[aria-current=step]")).toContainText("Where")
+  // The helper talks like a person: says who it is (honestly), cares, and points to 112 when someone fell.
+  await expect(page.getByText(/I am Sahayak, the NagarSuno helper\. I am a computer program, not a person\./)).toBeVisible()
+  await expect(page.getByText("A hole like that can hurt someone. Thank you for telling us.")).toBeVisible()
+  await expect(page.getByText(/If anyone needs help right now, call 112 first\./)).toBeVisible()
 
-  // 3. Where: answer in words, then pin it with the device location.
-  const answer = page.getByRole("textbox", { name: "Your answer" })
-  await answer.fill("MG Road bus stop, opposite the temple")
-  await page.getByRole("button", { name: "Send answer" }).click()
+  // 3. Where: the place was already said, so it is offered back instead of asked again.
+  await expect(page.getByText("You said it is near the MG Road bus stop. Is that the place?").first()).toBeVisible()
+  await page.screenshot({ path: path.join(shots, "10-helper-conversation.png"), fullPage: true })
+  await page.getByRole("button", { name: "Yes, that is the place" }).click()
   await expect(page.getByRole("heading", { name: "Check your report" })).toBeVisible({ timeout: 20_000 })
   await expect(page.locator("[aria-current=step]")).toContainText("Check")
   await expect(page.getByText("Please add a pin on the map so the officer can find it.")).toBeVisible()
+  const readBack = page.getByRole("region", { name: "What I understood" })
+  await expect(readBack).toContainText("Hole in the road. Place: near the MG Road bus stop.")
   await expect(page.getByRole("button", { name: "Send my complaint" })).toBeDisabled()
   await page.getByRole("button", { name: "Use my location" }).click()
   await expect(page.getByText("Location added")).toBeVisible()
@@ -101,6 +107,7 @@ test("a citizen reports in their own words, sends it, and disputes an unfinished
   await page.waitForURL(/\/app\/complaints\//, { timeout: 30_000 })
   const caseId = page.url().split("/").pop()!
   await expect(page.getByRole("heading", { level: 1, name: words })).toBeVisible()
+  await expect(page.getByRole("heading", { name: "Thank you for speaking up" })).toBeVisible()
   await expect(page.getByText("Where is my complaint?")).toBeVisible()
   await expect(page.locator("[aria-current=step]")).toContainText("With officer")
   await page.screenshot({ path: path.join(shots, "03-complaint-sent.png"), fullPage: true })
