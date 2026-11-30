@@ -158,7 +158,9 @@ jobs:
   # ==========================================
   e2e:
     needs: [backend, web]
-    runs-on: ubuntu-latest
+    # Playwright browser provisioning is not yet available on the newest runner image.
+    # Pin to a supported Ubuntu image for stable E2E execution.
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
 
     env:
