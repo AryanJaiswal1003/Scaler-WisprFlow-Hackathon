@@ -149,6 +149,15 @@
       ]
     },
     "provider": "azure",
+    "same_report": {
+      "available": false,
+      "judge_model": null,
+      "provider": null,
+      "requires_consent": [
+        "EXTERNAL_IMAGE_PROCESSING"
+      ],
+      "vision_model": null
+    },
     "text": {
       "available": false,
       "model": null,

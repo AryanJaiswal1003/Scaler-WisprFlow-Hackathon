@@ -24,7 +24,7 @@ from sqlalchemy.orm import Session
 from .settings import is_development
 from .db import session, SessionLocal
 from .domain import route
-from .models import AccountDeletion, ApprovalWorkflow, AuthSession, Case, CitizenFeedback, ConsentRecord, Conversation, ConversationDeletion, ConversationMessage, ConversationTurn, Draft, Escalation, EscalationExport, Event, Evidence, EvidenceAssessment, Issue, IssueLink, LoginAttempt, MemoryRecord, RetiredRefreshToken, Notification, OfficialResponse, OutboxEvent, ProcessingJob, ResolutionAssessment, ResponseEvidence, StoredObject, Task, TaskEvidence, User, UserPreferences, VoiceSession, VoiceTurn
+from .models import AccountDeletion, ApprovalWorkflow, AuthSession, Case, CitizenFeedback, ConsentRecord, Conversation, ConversationDeletion, ConversationMessage, ConversationTurn, Draft, EmbeddingRecord, Escalation, EscalationExport, Event, Evidence, EvidenceAssessment, Issue, IssueLink, LoginAttempt, MemoryRecord, RetiredRefreshToken, Notification, OfficialResponse, OutboxEvent, PhotoDescription, ProcessingJob, ResolutionAssessment, ResponseEvidence, StoredObject, Task, TaskEvidence, User, UserPreferences, VoiceSession, VoiceTurn
 from .account_deletion import account_status, close_account
 from .issue_links import case_for_issue, exact_reader, history_view, issue_view, nearby_candidates, recurrence_view, visible_issue
 from .vision import EVIDENCE_MEDIA_TYPES, MAX_UPLOAD_BYTES, InvalidImage, assess_keyless, image_evidence, sanitize_citizen_evidence, sanitize_image
@@ -44,6 +44,7 @@ from .deepgram_provider import DeepgramUnavailable, deepgram_configured, deepgra
 from .wispr_flow_provider import WisprFlowUnavailable, is_wav, transcribe_audio as transcribe_wispr_audio, wispr_flow_configured
 from .embeddings import azure_openai_configured, azure_openai_deployment, azure_vision_configured, azure_vision_model
 from .semantic import related_with_semantics
+from .foundry import judge_model as foundry_judge_model, same_report_ready, vision_model as foundry_vision_model
 from .submission_provider import ExternalSubmissionUnavailable, external_submission_capabilities, external_submission_configured, submit_escalation_payload
 from .routing import evaluate as evaluate_routing, published_agencies, published_rules
 from .outbox import MESSAGES, enqueue_notice, notify_assignees, record_analysis_event, record_domain_event
@@ -560,7 +561,12 @@ def voice_capabilities():
 def semantic_capabilities():
     text_available = azure_openai_configured()
     image_available = azure_vision_configured()
+    if same_report_ready():
+        same_report = {"available": True, "provider": "azure_foundry", "vision_model": foundry_vision_model(), "judge_model": foundry_judge_model(), "requires_consent": ["EXTERNAL_IMAGE_PROCESSING", "EXTERNAL_LANGUAGE_MODEL_PROCESSING"]}
+    else:
+        same_report = {"available": image_available, "provider": "azure_ai_vision" if image_available else None, "vision_model": azure_vision_model() if image_available else None, "judge_model": None, "requires_consent": ["EXTERNAL_IMAGE_PROCESSING"]}
     return {
+        "same_report": same_report,
         "provider": "azure",
         "text": {
             "available": text_available,
@@ -1072,7 +1078,7 @@ def own_voice_session(session_id: str, user: User, db: Session, lock: bool = Fal
 
 def transcribe_provider_audio(provider: str, audio: bytes, content_type: str | None, user: User, conversation_id: str | None = None, language: str | None = None) -> tuple[str, dict]:
     if provider == "deepgram":
-        transcript = transcribe_audio(audio, content_type)
+        transcript = transcribe_audio(audio, content_type, language=language)
         return transcript.transcript, {"provider": "deepgram", "model": transcript.model, "confidence": transcript.confidence, "request_id": transcript.request_id}
     if provider == "wispr_flow":
         if not is_wav(audio): raise HTTPException(415, "Wispr Flow needs WAV audio")
@@ -1589,6 +1595,9 @@ def delete_evidence(evidence_id: str, user: User = Depends(identity), db: Sessio
         try: schedule_deletion(db, object_id, user.id)
         except StorageUnavailable as exc: raise HTTPException(503, "Evidence storage cleanup could not be scheduled") from exc
     for assessment in db.scalars(select(EvidenceAssessment).where(EvidenceAssessment.evidence_id == e.id)).all(): db.delete(assessment)
+    # A removed photo must not keep matching other reports.
+    db.execute(delete(PhotoDescription).where(PhotoDescription.evidence_id == e.id))
+    db.execute(delete(EmbeddingRecord).where(EmbeddingRecord.source_type == "evidence", EmbeddingRecord.source_id == e.id))
     db.delete(e)
     if case:
         db.add(Event(case_id=case.id, actor_id=user.id, kind="evidence.deleted", detail="Citizen removed an evidence asset."))

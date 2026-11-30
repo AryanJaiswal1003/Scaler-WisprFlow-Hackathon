@@ -101,6 +101,7 @@ export function Landing() {
               placeholder={t("c_placeholder")}
               serverVoice={Boolean(capabilities.data?.voice.live_voice.available)}
               signedIn={Boolean(principal)}
+              ensureSignedIn={demo ? async () => { if (!principal) await signIn("citizen") } : undefined}
               busy={busy}
               disabled={!capabilities.data}
               onError={setError}

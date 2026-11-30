@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react"
 import { api, apiBlob } from "./api"
-import { latestGranted, type Consent } from "../domain"
+import { latestGranted, type Consent, type Policy } from "../domain"
 
 export type VoiceEngine = "server" | "browser" | "none"
 
@@ -435,10 +435,11 @@ export function useSpeak(language?: string, server = false) {
  * tap does not add a new consent row when consent is already in place.
  */
 export async function recordVoiceConsent(policyVersion: string | undefined) {
-  if (!policyVersion) return
+  // Server speech-to-text refuses audio without these consents, so look up the policy when not given.
+  const version = policyVersion ?? (await api<Policy>("/api/v1/privacy/policy")).version
   const consents = await api<Consent[]>("/api/v1/users/me/consents")
   for (const purpose of ["MICROPHONE_PROCESSING", "EXTERNAL_SPEECH_PROCESSING"]) {
     if (latestGranted(consents, purpose)) continue
-    await api("/api/v1/users/me/consents", { method: "POST", body: JSON.stringify({ purpose, granted: true, policy_version: policyVersion }) })
+    await api("/api/v1/users/me/consents", { method: "POST", body: JSON.stringify({ purpose, granted: true, policy_version: version }) })
   }
 }

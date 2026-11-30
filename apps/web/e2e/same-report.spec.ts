@@ -129,3 +129,36 @@ test("sending without answering asks the question first", async ({ page, request
   expect((await sent).same_as_issue_id).toBeUndefined()
   await page.waitForURL(/\/app\/complaints\//, { timeout: 30_000 })
 })
+
+test("a photo without consent offers the check in one tap, asking for both consents", async ({ page }) => {
+  test.setTimeout(150_000)
+  await page.addInitScript(() => { localStorage.setItem("nagarsuno.interface", "en"); sessionStorage.setItem("nagarsuno.interface", "en"); localStorage.setItem("nagarsuno.voiceReplies", "off") })
+  await page.route("**/api/v1/system/capabilities", async (route) => {
+    const response = await route.fetch()
+    const body = await response.json()
+    body.semantic_matching.same_report = { available: true, provider: "azure_foundry", vision_model: "gpt-4.1-mini", judge_model: "DeepSeek-V4-Pro", requires_consent: ["EXTERNAL_IMAGE_PROCESSING", "EXTERNAL_LANGUAGE_MODEL_PROCESSING"] }
+    await route.fulfill({ response, json: body })
+  })
+  const granted: string[] = []
+  await page.route("**/api/v1/users/me/consents", async (route) => {
+    if (route.request().method() === "POST") {
+      granted.push(route.request().postDataJSON().purpose)
+      await route.fulfill({ status: 201, json: {} })
+    } else await route.fulfill({ json: [] })
+  })
+  await page.goto("/")
+  await page.getByRole("textbox", { name: "Report an issue" }).fill(`Pothole near the MG Road bus stop, deep and wide ${Date.now()}`)
+  await page.getByRole("button", { name: "Send answer" }).click()
+  await page.getByRole("button", { name: "Yes, that is the place" }).click({ timeout: 30_000 })
+  await expect(page.getByRole("heading", { name: "Check your report" })).toBeVisible({ timeout: 20_000 })
+  await expect(page.getByRole("region", { name: "Check if someone already reported this?" })).toHaveCount(0)
+  await page.getByLabel("Upload photograph").setInputFiles({ name: "pothole.png", mimeType: "image/png", buffer: Buffer.from("89504e470d0a1a0a0000000d494844520000001400000014080200000002eb8a5a0000002a49444154789c63fccf403e60a2402fc3a866120113a91a90c1a866120113a91a90c1a866120145010600229c012723ed7cb40000000049454e44ae426082", "hex") })
+  await page.getByLabel(/Keep my photo private/).check()
+  await page.getByRole("button", { name: "Add this photo" }).click()
+  const offer = page.getByRole("region", { name: "Check if someone already reported this?" })
+  await expect(offer).toBeVisible({ timeout: 20_000 })
+  await expect(offer.getByText(/Your photo and what you wrote are sent to Microsoft Azure/)).toBeVisible()
+  const before = granted.length  // starting the report already recorded conversation storage
+  await offer.getByRole("button", { name: "Yes, check" }).click()
+  await expect.poll(() => granted.slice(before).sort()).toEqual(["EXTERNAL_IMAGE_PROCESSING", "EXTERNAL_LANGUAGE_MODEL_PROCESSING"])
+})

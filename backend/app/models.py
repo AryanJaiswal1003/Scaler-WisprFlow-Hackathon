@@ -341,6 +341,22 @@ class EmbeddingRecord(Base):
     vector: Mapped[list] = mapped_column(JSON)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=now)
 
+class PhotoDescription(Base):
+    """A vision model's short description of a citizen's photo, used to match reports of the same spot.
+
+    Written only with the photo owner's EXTERNAL_IMAGE_PROCESSING consent; removed with the photo.
+    """
+    __tablename__ = "photo_descriptions"
+    __table_args__ = (UniqueConstraint("evidence_id", "model", "content_hash", name="uq_photo_description_evidence_model_hash"),)
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    evidence_id: Mapped[str] = mapped_column(ForeignKey("evidence_assets.id", ondelete="CASCADE"), index=True)
+    owner_id: Mapped[str] = mapped_column(ForeignKey("users.id"), index=True)
+    content_hash: Mapped[str] = mapped_column(String(64))
+    provider: Mapped[str] = mapped_column(String(64))
+    model: Mapped[str] = mapped_column(String(128))
+    description: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=now)
+
 class ProcessingJob(Base):
     __tablename__ = "processing_jobs"
     __table_args__ = (UniqueConstraint("owner_id", "idempotency_key", name="uq_job_owner_key"),)

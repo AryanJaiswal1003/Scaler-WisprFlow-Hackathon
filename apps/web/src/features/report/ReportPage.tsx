@@ -190,6 +190,7 @@ export function ReportPage() {
   // Voice-first: say each new helper turn aloud; if the person was talking, listen again after it.
   const helperTurn = data.case_id ? "" : latestHelperTurn(thread)
   const canAnswer = !data.draft_id && Boolean(pending) && pending !== "review"
+  const helperTurnKey = `${data.id}:${thread.length}:${data.revision}:${placeRejected}:${Boolean(data.draft_id)}`
   return (
     <div className="mx-auto grid w-full max-w-5xl gap-6">
       <header className="grid gap-4">
@@ -245,9 +246,11 @@ export function ReportPage() {
               <ChatContainerScrollAnchor />
               <SpeakOnce
                 text={helperTurn}
-                turnKey={`${data.id}:${thread.length}:${data.revision}:${placeRejected}:${Boolean(data.draft_id)}`}
+                turnKey={helperTurnKey}
                 enabled={voiceOn}
-                onSpoken={() => { if (voiceSession.spoken && canAnswer) setListenToken((count) => count + 1) }}
+                // Listen again only after the newest question, and not while an answer is still being sent:
+                // otherwise the greeting ends while the first sentence is saving, and the next answer is lost.
+                onSpoken={(spokenKey) => { if (voiceSession.spoken && canAnswer && !sending && spokenKey === helperTurnKey) setListenToken((count) => count + 1) }}
               />
             </ChatContainerContent>
           </ChatContainerRoot>
@@ -397,10 +400,15 @@ function DraftPanel({ draftId, userId, voiceOn = false, onSubmitted }: { draftId
   const agencies = [...new Set((current.routing_preview?.candidates ?? []).map((candidate) => candidate.agency))]
   const likely = related.data?.likely_same ?? null
   const sameQuestion = likely ? t(sameReportKey(likely), { when: relativeTime(likely.reported_at, i18n.resolvedLanguage ?? "en"), problem: t(`c_cathint_${likely.category}`, { defaultValue: codeLabel(t, "category", likely.category) }) }) : ""
-  const photoCheckOffered = Boolean(capabilities.data?.semantic_matching?.image.available) && (saved?.evidence_ids.length ?? 0) > 0 && consents.data !== undefined && !latestGranted(consents.data, "EXTERNAL_IMAGE_PROCESSING") && !photoCheckDeclined
+  // The check needs the citizen's consent for each purpose the server lists (photo, and the text model when Foundry judges).
+  const sameCheck = capabilities.data?.semantic_matching?.same_report
+  const missingConsents = consents.data === undefined ? [] : (sameCheck?.requires_consent ?? []).filter((purpose) => !latestGranted(consents.data!, purpose))
+  const photoCheckOffered = Boolean(sameCheck?.available) && (saved?.evidence_ids.length ?? 0) > 0 && missingConsents.length > 0 && !photoCheckDeclined
   async function allowPhotoCheck() {
     if (!policy.data) return
-    await api("/api/v1/users/me/consents", { method: "POST", body: JSON.stringify({ purpose: "EXTERNAL_IMAGE_PROCESSING", granted: true, policy_version: policy.data.version }) }).catch(() => undefined)
+    for (const purpose of missingConsents) {
+      await api("/api/v1/users/me/consents", { method: "POST", body: JSON.stringify({ purpose, granted: true, policy_version: policy.data.version }) }).catch(() => undefined)
+    }
     await queryClient.invalidateQueries({ queryKey: ["consents", principalId] })
     await queryClient.invalidateQueries({ queryKey: ["related", draftId] })
   }
@@ -448,6 +456,7 @@ function DraftPanel({ draftId, userId, voiceOn = false, onSubmitted }: { draftId
   }
   // Voice dialog on the review screen, after the read-back: pin by voice, then send by voice.
   const asking = voiceStep === "askLocation" || voiceStep === "askSame" || voiceStep === "askSend"
+  const dialogKey = `${draftId}:${voiceStep}:${voiceTurn}`
   const voiceQuestion = { idle: "", askLocation: t("c_vq_location"), tapMap: t("c_vq_tapMap"), askSame: `${sameQuestion} ${t("c_vq_sayYesNo")}`, askSend: t("c_vq_send"), declined: t("c_vq_changeOk") }[voiceStep]
   function afterReadBack() {
     if (!voiceSession.spoken) return
@@ -542,9 +551,9 @@ function DraftPanel({ draftId, userId, voiceOn = false, onSubmitted }: { draftId
         <section className="dusk-deep grain grid gap-3 rounded-civic-lg p-4 text-[#fff6ec]" aria-live="polite">
           <SpeakOnce
             text={voiceRetry ? `${t("c_vq_yesNo")} ${voiceQuestion}` : voiceQuestion}
-            turnKey={`${draftId}:${voiceStep}:${voiceTurn}`}
+            turnKey={dialogKey}
             enabled={voiceOn}
-            onSpoken={() => { if (asking) setVoiceListen((count) => count + 1) }}
+            onSpoken={(spokenKey) => { if (asking && spokenKey === dialogKey) setVoiceListen((count) => count + 1) }}
           />
           <p className="type-card">{voiceRetry ? `${t("c_vq_yesNo")} ${voiceQuestion}` : voiceQuestion}</p>
           {asking ? (

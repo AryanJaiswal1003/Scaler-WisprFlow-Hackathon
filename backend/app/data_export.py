@@ -3,7 +3,7 @@ import time
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session, load_only
 
-from .models import AccountDeletion, AuthSession, Case, CaseOperation, CitizenFeedback, ConsentRecord, Conversation, ConversationDeletion, ConversationMessage, ConversationTurn, Draft, EmbeddingRecord, Escalation, EscalationExport, Evidence, EvidenceAssessment, Event, Issue, IssueLink, MemoryRecord, Notification, OfficialResponse, ProcessingJob, ResolutionAssessment, StoredObject, Task, TaskEvidence, User, UserPreferences, VoiceSession, VoiceTurn
+from .models import AccountDeletion, AuthSession, Case, CaseOperation, CitizenFeedback, ConsentRecord, Conversation, ConversationDeletion, ConversationMessage, ConversationTurn, Draft, EmbeddingRecord, Escalation, EscalationExport, Evidence, EvidenceAssessment, Event, Issue, IssueLink, MemoryRecord, Notification, OfficialResponse, PhotoDescription, ProcessingJob, ResolutionAssessment, StoredObject, Task, TaskEvidence, User, UserPreferences, VoiceSession, VoiceTurn
 
 SECTIONS = ("auth_sessions", "consents", "memories", "drafts", "conversations", "messages", "conversation_turns", "conversation_deletions", "voice_sessions", "voice_turns", "cases", "case_operations", "tasks", "case_events", "official_responses", "resolution_assessments", "feedback", "escalations", "escalation_exports", "evidence", "task_evidence", "stored_objects", "evidence_assessments", "embedding_records", "jobs", "notifications", "issue_links", "account_deletions")
 
@@ -46,6 +46,7 @@ def page(section: str, user_id: str, db: Session, limit: int, cursor: str | None
         "stored_objects": (StoredObject, StoredObject.owner_id == user_id, ("id", "namespace", "sha256", "state", "created_at", "last_attempt_at", "deleted_at")),
         "evidence_assessments": (EvidenceAssessment, EvidenceAssessment.evidence_id.in_(own_evidence), ("id", "evidence_id", "result", "created_at")),
         "embedding_records": (EmbeddingRecord, EmbeddingRecord.owner_id == user_id, ("id", "source_type", "source_id", "modality", "provider", "model", "content_hash", "vector", "created_at")),
+        "photo_descriptions": (PhotoDescription, PhotoDescription.owner_id == user_id, ("id", "evidence_id", "provider", "model", "content_hash", "description", "created_at")),
         "jobs": (ProcessingJob, ProcessingJob.owner_id == user_id, ("id", "target_id", "job_type", "provider", "status", "attempt_count", "started_at", "completed_at", "result_reference", "error_code", "created_at")),
         "notifications": (Notification, Notification.user_id == user_id, ("id", "case_id", "message", "created_at", "read_at")),
         "issue_links": (IssueLink, or_(IssueLink.left_issue_id.in_(own_issues), IssueLink.right_issue_id.in_(own_issues)), ("id", "left_issue_id", "right_issue_id", "confirmed_from_issue_id", "statement", "created_at")),

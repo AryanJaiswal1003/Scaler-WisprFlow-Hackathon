@@ -47,7 +47,7 @@ def test_deepgram_audio_turn_uses_real_voice_provider_contract(client, monkeypat
     monkeypatch.setenv("DEEPGRAM_API_KEY", "test-key")
     monkeypatch.setenv("DEEPGRAM_MODEL", "nova-3")
     calls = []
-    def fake_transcribe(audio, content_type):
+    def fake_transcribe(audio, content_type, language=None):
         calls.append((audio, content_type))
         return DeepgramTranscript(transcript="pothole", confidence=0.98, request_id="dg-request", model="nova-3")
     monkeypatch.setattr(main, "transcribe_audio", fake_transcribe)
@@ -138,7 +138,7 @@ def test_generic_voice_transcribe_is_consent_gated_and_does_not_mutate_intake(cl
     monkeypatch.setenv("DEEPGRAM_API_KEY", "test-key")
     monkeypatch.delenv("VOICE_TRANSCRIPTION_PROVIDER", raising=False)
     calls = []
-    def fake_transcribe(audio, content_type):
+    def fake_transcribe(audio, content_type, language=None):
         calls.append((audio, content_type))
         return DeepgramTranscript(transcript="pothole", confidence=0.91, request_id="generic-dg", model="nova-3")
     monkeypatch.setattr(main, "transcribe_audio", fake_transcribe)
@@ -315,3 +315,49 @@ def test_transcribe_passes_language_and_refuses_non_wav_for_wispr(client, monkey
     webm = client.post("/api/v1/voice/transcribe", headers=owner, files={"audio": ("dictation.webm", b"\x1aE\xdf\xa3webm", "audio/webm")}, data={"language": "hi"})
     assert webm.status_code == 415
     assert languages == ["hi"]
+
+def test_deepgram_is_told_the_report_language(monkeypatch):
+    """Without a language, Deepgram nova-3 returned an empty transcript for Hindi and Kannada speech."""
+    import app.deepgram_provider as provider
+
+    monkeypatch.setenv("DEEPGRAM_API_KEY", "dg-test")
+    monkeypatch.delenv("DEEPGRAM_LANGUAGE", raising=False)
+    sent = []
+
+    class FakeResponse:
+        def raise_for_status(self):
+            return None
+        def json(self):
+            return {"metadata": {"request_id": "r"}, "results": {"channels": [{"alternatives": [{"transcript": "ठीक", "confidence": 0.9}]}]}}
+
+    def fake_post(url, *, params, content, headers, timeout):
+        sent.append(params.get("language"))
+        return FakeResponse()
+
+    monkeypatch.setattr(provider.httpx, "post", fake_post)
+    for language in ("hi", "kn", "en", None):
+        provider.transcribe_audio(WAV_HEADER, "audio/wav", language=language)
+    assert sent == ["hi", "kn", "en-IN", None]
+    monkeypatch.setenv("DEEPGRAM_LANGUAGE", "multi")
+    provider.transcribe_audio(WAV_HEADER, "audio/wav")
+    provider.transcribe_audio(WAV_HEADER, "audio/wav", language="kn")
+    # The setting applies only when the report's language is unknown.
+    assert sent[-2:] == ["multi", "kn"]
+
+def test_transcribe_passes_the_report_language_to_deepgram(client, monkeypatch):
+    from app.deepgram_provider import DeepgramTranscript
+    import app.main as main
+
+    monkeypatch.setenv("DEEPGRAM_API_KEY", "dg-test")
+    monkeypatch.delenv("VOICE_TRANSCRIPTION_PROVIDER", raising=False)
+    languages = []
+    def fake_transcribe(audio, content_type, language=None):
+        languages.append(language)
+        return DeepgramTranscript(transcript="ಗುಂಡಿ", confidence=0.9, request_id="r", model="nova-3")
+    monkeypatch.setattr(main, "transcribe_audio", fake_transcribe)
+    owner = auth(client, "deepgram-language@example.com")
+    for purpose in ("MICROPHONE_PROCESSING", "EXTERNAL_SPEECH_PROCESSING"):
+        assert client.post("/api/v1/users/me/consents", headers=owner, json={"purpose": purpose, "granted": True, "policy_version": "v1"}).status_code == 201
+    heard = client.post("/api/v1/voice/transcribe", headers=owner, files={"audio": ("dictation.wav", WAV_HEADER + b"pcm", "audio/wav")}, data={"language": "kn"})
+    assert heard.status_code == 200 and heard.json()["transcript"] == "ಗುಂಡಿ"
+    assert languages == ["kn"]

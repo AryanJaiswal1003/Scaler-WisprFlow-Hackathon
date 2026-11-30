@@ -41,6 +41,24 @@ test("a citizen reports and sends a complaint by voice alone", async ({ page }) 
   await page.screenshot({ path: path.join(shots, "12-voice-first-sent.png"), fullPage: true })
 })
 
+test("Sahayak does not listen while the first sentence is still being sent", async ({ page }) => {
+  test.setTimeout(120_000)
+  // The greeting finishes before the sentence from the home page is saved. Listening then would
+  // swallow the next answer ("yes" to the place) and shift every later answer by one.
+  await page.route("**/api/v1/conversations/*/messages", async (route) => {
+    if (route.request().method() === "POST") await new Promise((resolve) => setTimeout(resolve, 2500))
+    await route.continue()
+  })
+  await scriptedVoice(page, { utterances: [`Garbage piled up near the water tank ${Date.now()}`, "yes", "no"] })
+  await page.goto("/")
+  await page.getByRole("button", { name: "Tap and speak" }).click()
+  await expect(page.getByRole("heading", { name: "Check your report" })).toBeVisible({ timeout: 60_000 })
+  // "yes" answered the place question, so the place is the one heard, and "no" answered the location question.
+  await expect(page.getByRole("textbox", { name: "Name of the place" })).toHaveValue(/^near the water tank/)
+  await expect(page.getByText("Okay. Please tap the map where the problem is, then tap Send my complaint.")).toBeVisible({ timeout: 20_000 })
+  expect(await listens(page)).toBe(3)
+})
+
 test("saying no keeps the complaint unsent, and the helper's voice can be switched off", async ({ page }) => {
   test.setTimeout(120_000)
   await scriptedVoice(page, { utterances: [`Street light not working near the post office ${Date.now()}`, "no", "behind the old bus stand", "no"] })

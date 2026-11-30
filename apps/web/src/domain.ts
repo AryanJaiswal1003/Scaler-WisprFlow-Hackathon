@@ -8,6 +8,7 @@ export type Capabilities = {
   voice: { simulation: { available: boolean; audio_processed: boolean; language: string }; text: { available: boolean }; live_voice: { available: boolean; reason?: string | null; provider?: VoiceProvider | null; model?: string | null; audio_processed?: boolean; max_audio_bytes?: number; requires_consent?: string[] }; local_voice: { available: boolean }; speech_output?: { available: boolean; provider?: string | null; languages?: string[] } }
   vision: { keyless_available: boolean; gemini_configured: boolean; live_verified: boolean }
   semantic_matching?: {
+    same_report?: { available: boolean; provider: string | null; vision_model: string | null; judge_model: string | null; requires_consent: string[] }
     provider: string
     text: { available: boolean; provider?: string | null; model?: string | null; requires_consent?: string[]; reason?: string | null }
     image: { available: boolean; provider?: string | null; model?: string | null; requires_consent?: string[]; reason?: string | null }

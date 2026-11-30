@@ -129,7 +129,8 @@ export function useSpeechSource(): SpeechSource | null {
   return source
 }
 
-export function SpeakOnce({ text, turnKey, enabled, onSpoken }: { text: string; turnKey: string; enabled: boolean; onSpoken?: () => void }) {
+/** Says `text` once per `turnKey`; `onSpoken` hears which turn finished, so a caller can ignore an older one. */
+export function SpeakOnce({ text, turnKey, enabled, onSpoken }: { text: string; turnKey: string; enabled: boolean; onSpoken?: (turnKey: string) => void }) {
   const { i18n } = useTranslation()
   const server = useSpeechServer(i18n.resolvedLanguage)
   const said = useRef("")
@@ -138,7 +139,7 @@ export function SpeakOnce({ text, turnKey, enabled, onSpoken }: { text: string; 
   useEffect(() => {
     if (!enabled || !text || said.current === turnKey) return
     said.current = turnKey
-    say(text, i18n.resolvedLanguage, (finished) => { if (finished) done.current?.() }, { server })
+    say(text, i18n.resolvedLanguage, (finished) => { if (finished) done.current?.(turnKey) }, { server })
   }, [enabled, i18n.resolvedLanguage, server, text, turnKey])
   return null
 }
@@ -194,12 +195,18 @@ type ComposerProps = {
   listenToken?: number
   /** Only the big speak button, no text box (for steps answered by tapping a picture). */
   voiceOnly?: boolean
+  /** Signs a visitor in when listening needs the server (it must record consent and transcribe for an account). */
+  ensureSignedIn?: () => Promise<void>
 }
 
-export function VoiceComposer({ value, onChange, onSubmit, placeholder, label, serverVoice, policyVersion, signedIn = true, busy = false, disabled = false, onError, onPhoto, photoLabel, tone = "light", sendLabel, children, onVoiceSubmit, listenToken, voiceOnly = false }: ComposerProps) {
+export function VoiceComposer({ value, onChange, onSubmit, placeholder, label, serverVoice, policyVersion, signedIn = true, busy = false, disabled = false, onError, onPhoto, photoLabel, tone = "light", sendLabel, children, onVoiceSubmit, listenToken, voiceOnly = false, ensureSignedIn }: ComposerProps) {
   const { t, i18n } = useTranslation()
   const append = useCallback((text: string) => onChange([value.trim(), text.trim()].filter(Boolean).join(" ")), [onChange, value])
-  const beforeStart = useCallback(async () => { if (signedIn) await recordVoiceConsent(policyVersion) }, [policyVersion, signedIn])
+  const beforeStart = useCallback(async () => {
+    if (!signedIn && serverVoice && ensureSignedIn) await ensureSignedIn()
+    else if (!signedIn) return  // the browser's own recognition needs no account
+    await recordVoiceConsent(policyVersion)
+  }, [ensureSignedIn, policyVersion, serverVoice, signedIn])
   // What was already typed when listening began; the spoken words are added to it.
   const typedBefore = useRef("")
   const voiceFirst = Boolean(onVoiceSubmit)
