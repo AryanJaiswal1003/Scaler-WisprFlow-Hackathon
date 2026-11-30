@@ -50,19 +50,24 @@ Important:
 
 ```mermaid
 flowchart LR
-  U[Browser] -->|"http://localhost:3000"| WEB[Nginx (web)]
-  WEB -->|"/api/*"| API[FastAPI (api)]
+  U[Browser] --> WEB[Nginx (web)]
+  WEB --> API[FastAPI (api)]
   API --> PG[(Postgres + PostGIS)]
   API --> R[Redis]
   W[Celery worker+beat] --> PG
   W --> R
 ```
 
+Local routes:
+
+- Browser → Web: `http://localhost:3000`
+- Web → API: `/api/*`
+
 ### Production (OCI)
 
 ```mermaid
 flowchart LR
-  U[Browser] -->|HTTPS| C[Caddy (TLS)]
+  U[Browser] --> C[Caddy (TLS)]
   C --> WEB[Nginx (web)]
   C --> API[FastAPI (api)]
   API --> PG[(Postgres + PostGIS)]
@@ -70,6 +75,10 @@ flowchart LR
   W[Celery worker+beat] --> PG
   W --> R
 ```
+
+Production routes:
+
+- Browser → Caddy: HTTPS
 
 ## Documentation
 

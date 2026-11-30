@@ -49,13 +49,18 @@ Notes:
 
 ```mermaid
 flowchart LR
-  U[Browser] -->|"http://localhost:3000"| WEB[Nginx (web)]
-  WEB -->|"/api/*"| API[FastAPI (api)]
+  U[Browser] --> WEB[Nginx (web)]
+  WEB --> API[FastAPI (api)]
   API --> PG[(Postgres + PostGIS)]
   API --> R[Redis]
   W[Celery worker+beat] --> PG
   W --> R
 ```
+
+Local routes:
+
+- Browser → Web: `http://localhost:3000`
+- Web → API: `/api/*`
 
 ## Documentation
 
