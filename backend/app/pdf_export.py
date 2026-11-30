@@ -1,5 +1,6 @@
 """Generate a PDF with Chromium's text shaping and embedded Noto fonts."""
 import base64
+import logging
 import os
 import shutil
 import subprocess
@@ -16,6 +17,7 @@ import pypdfium2
 FONT_DIRECTORY = Path(__file__).parent / "fonts"
 FAMILIES = ("NotoSans", "NotoSansDevanagari", "NotoSansKannada", "NotoSansTamil", "NotoSansTelugu", "NotoSansMalayalam")
 _pdfium_lock = RLock()
+logger = logging.getLogger("nagarsuno.pdf")
 
 
 class UnsupportedPDFText(ValueError):
@@ -30,17 +32,52 @@ class PDFTextIntegrityError(ValueError):
     pass
 
 
+def _browser_works(path: str) -> bool:
+    try:
+        probe = subprocess.run([path, "--version"], capture_output=True, timeout=3)
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return probe.returncode == 0
+
+
+@lru_cache(maxsize=1)
 def chromium_executable() -> str | None:
     configured = os.getenv("NAGARSUNO_CHROMIUM_PATH")
     if configured:
-        return configured if Path(configured).is_file() else None
-    for name in ("chromium", "chromium-browser", "google-chrome", "chrome", "msedge"):
-        path = shutil.which(name)
-        if path: return path
+        candidate = str(Path(configured))
+        if Path(candidate).is_file() and _browser_works(candidate):
+            return candidate
+        return None
+
     if os.name == "nt":
-        for path in (Path(os.environ.get("PROGRAMFILES", "")) / "Google/Chrome/Application/chrome.exe", Path(os.environ.get("PROGRAMFILES(X86)", "")) / "Microsoft/Edge/Application/msedge.exe"):
-            if path.is_file(): return str(path)
+        names = ("chrome", "msedge", "chromium", "chromium-browser", "google-chrome")
+    else:
+        # GitHub Actions Ubuntu runners often have a working google-chrome on PATH,
+        # while chromium/chromium-browser may resolve to a non-functional wrapper.
+        names = ("google-chrome", "chrome", "chromium", "chromium-browser", "msedge")
+
+    for name in names:
+        path = shutil.which(name)
+        if path and _browser_works(path):
+            return path
+
+    if os.name == "nt":
+        for path in (
+            Path(os.environ.get("PROGRAMFILES", "")) / "Google/Chrome/Application/chrome.exe",
+            Path(os.environ.get("PROGRAMFILES(X86)", "")) / "Microsoft/Edge/Application/msedge.exe",
+        ):
+            if path.is_file() and _browser_works(str(path)):
+                return str(path)
     return None
+
+
+def _sanitize_renderer_stderr(value: bytes, *, temp_root: Path | None = None) -> str:
+    text = value.decode("utf-8", errors="replace")
+    if temp_root is not None:
+        text = text.replace(str(temp_root), "<tempdir>")
+    # Avoid flooding logs; keep the tail which usually contains the root cause.
+    limit = 4000
+    return text[-limit:]
 
 
 @lru_cache(maxsize=1)
@@ -81,14 +118,26 @@ h1{{font-size:17pt;margin:0 0 8mm}} .meta{{font-size:8pt;color:#526174;overflow-
         root = Path(directory)
         source, target, profile = root / "dossier.html", root / "dossier.pdf", root / "profile"
         source.write_text(html, encoding="utf-8")
-        args = [browser, "--headless=new", "--disable-gpu", "--disable-extensions", "--disable-background-networking", "--no-first-run", "--no-pdf-header-footer", f"--user-data-dir={profile}", f"--print-to-pdf={target}", source.as_uri()]
-        if os.name != "nt" and hasattr(os, "geteuid") and os.geteuid() == 0:
+        args = [browser, "--headless", "--disable-gpu", "--disable-extensions", "--disable-background-networking", "--no-first-run", "--no-pdf-header-footer", f"--user-data-dir={profile}", f"--print-to-pdf={target}", source.as_uri()]
+        if os.name != "nt" and os.getenv("NAGARSUNO_CHROMIUM_DISABLE_DEV_SHM", "").strip() == "1":
+            args.insert(2, "--disable-dev-shm-usage")
+        if os.name != "nt" and os.getenv("NAGARSUNO_CHROMIUM_NO_SANDBOX", "").strip() == "1":
+            args.insert(1, "--no-sandbox")
+        elif os.name != "nt" and hasattr(os, "geteuid") and os.geteuid() == 0:
             args.insert(1, "--no-sandbox")
         try:
             result = subprocess.run(args, capture_output=True, timeout=60, creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0)
         except (OSError, subprocess.TimeoutExpired) as exc:
             raise PDFRendererUnavailable("PDF renderer failed to start or timed out") from exc
-        if result.returncode or not target.is_file(): raise PDFRendererUnavailable("PDF renderer failed")
+        if result.returncode or not target.is_file():
+            logger.warning(
+                "Chromium PDF renderer failed (exit_code=%s, pdf_created=%s, browser=%s, stderr_tail=%s)",
+                result.returncode,
+                target.is_file(),
+                Path(browser).name,
+                _sanitize_renderer_stderr(result.stderr, temp_root=root),
+            )
+            raise PDFRendererUnavailable("PDF renderer failed")
         output = target.read_bytes()
         try:
             with _pdfium_lock:

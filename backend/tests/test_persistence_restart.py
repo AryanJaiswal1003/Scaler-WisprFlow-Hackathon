@@ -8,9 +8,10 @@ from sqlalchemy.orm import sessionmaker
 
 from app.db import session
 from app.main import app
-from app.models import Base
+from app.models import Base, User
 from fixture_data import map_point
 from test_api import auth
+from app.main import hasher
 
 
 def png_bytes() -> bytes:
@@ -100,11 +101,20 @@ def test_file_database_persists_resolution_dispute_and_escalation_across_app_res
     password = "test-password"
 
     with persistent_client(db_path) as client:
+        # Seed administrative and officer identities directly in this isolated database.
+        dependency = app.dependency_overrides[session]()
+        with next(dependency) as db:
+            db.add_all(
+                [
+                    User(email="admin@example.com", password_hash=hasher.hash(password), role="admin"),
+                    User(email="officer@example.com", password_hash=hasher.hash(password), role="officer"),
+                ]
+            )
+            db.commit()
+        dependency.close()
         headers = auth(client, email)
-        admin = client.post("/api/v1/auth/demo", json={"persona": "admin"}).json()
-        officer = client.post("/api/v1/auth/demo", json={"persona": "officer"}).json()
-        admin_headers = {"Authorization": "Bearer " + admin["access_token"]}
-        officer_headers = {"Authorization": "Bearer " + officer["access_token"]}
+        admin_headers = {"Authorization": "Bearer " + client.post("/api/v1/auth/login", json={"email": "admin@example.com", "password": password}).json()["access_token"]}
+        officer_headers = {"Authorization": "Bearer " + client.post("/api/v1/auth/login", json={"email": "officer@example.com", "password": password}).json()["access_token"]}
         officer_id = client.get("/api/v1/users/me", headers=officer_headers).json()["id"]
         draft = client.post(
             "/api/v1/complaint-drafts",

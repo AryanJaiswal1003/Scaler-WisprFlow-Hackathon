@@ -1,4 +1,5 @@
 import io
+from datetime import datetime, timedelta, timezone
 from PIL import Image
 from test_api import auth, client
 from app.db import session
@@ -62,6 +63,33 @@ def test_catalogue_events_stay_out_of_notifications_and_omit_complaint_text(clie
     assert client.post(f"/api/v1/evidence/{evidence_id}/analyze", headers=owner, json={"provider": "gemini", "share_with_google": True}).status_code == 503
     monkeypatch.setattr("app.main.GeminiVision", Recovered)
     assert client.post(f"/api/v1/evidence/{evidence_id}/analyze", headers=owner, json={"provider": "gemini", "share_with_google": True}).status_code == 200
+
+    # Stabilize ordering on platforms with coarse timestamp resolution by forcing
+    # distinct created_at values for the evidence event stream.
+    dependency = app.dependency_overrides[session]()
+    db = next(dependency)
+    try:
+        rows = db.query(OutboxEvent).filter(
+            OutboxEvent.aggregate_id == evidence_id,
+            OutboxEvent.event_type.in_(("evidence.analysis", "provider.degraded", "provider.recovered")),
+        ).all()
+        base = datetime(2026, 1, 1, tzinfo=timezone.utc)
+        expected = [
+            ("evidence.analysis", "keyless"),
+            ("provider.degraded", None),
+            ("evidence.analysis", "gemini"),
+            ("provider.recovered", None),
+        ]
+        for index, (event_type, provider) in enumerate(expected):
+            if provider is None:
+                row = next(item for item in rows if item.event_type == event_type)
+            else:
+                row = next(item for item in rows if item.event_type == event_type and (item.payload or {}).get("provider") == provider)
+            row.created_at = base + timedelta(seconds=index)
+        db.commit()
+    finally:
+        dependency.close()
+
     analysis = client.get(f"/api/v1/evidence/{evidence_id}/events", headers=owner).json()
     kinds = [item["event_type"] for item in analysis]
     assert kinds == ["evidence.analysis", "provider.degraded", "evidence.analysis", "provider.recovered"]

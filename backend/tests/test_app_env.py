@@ -21,7 +21,7 @@ def test_explicit_development_is_development(monkeypatch, value):
 
 def test_a_forgotten_app_env_switches_demo_login_off(client, monkeypatch):
     monkeypatch.delenv("APP_ENV", raising=False)
-    assert client.post("/api/v1/auth/demo", json={"persona": "admin"}).status_code == 404
+    assert client.post("/api/v1/auth/demo", json={"persona": "citizen", "group_id": "missing-env"}).status_code == 404
     assert client.get("/api/v1/system/capabilities").json()["auth"]["demo_login"] is False
 
 

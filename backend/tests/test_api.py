@@ -812,6 +812,7 @@ def test_expired_memory_cleanup_preserves_other_data(client):
 
 def test_demo_login_capabilities_and_assigned_case_read(client, monkeypatch):
     from app.intake import CATEGORIES, SUPPORTED_INTAKE_LANGUAGES
+    from conftest import demo_headers, demo_login_payload
     capabilities = client.get("/api/v1/system/capabilities").json()
     assert capabilities["intake"]["categories"] == sorted(CATEGORIES)
     assert capabilities["intake"]["languages"] == list(SUPPORTED_INTAKE_LANGUAGES)
@@ -823,32 +824,38 @@ def test_demo_login_capabilities_and_assigned_case_read(client, monkeypatch):
     assert capabilities["rti"]["direct_submit"] is False and capabilities["rti"]["portal_url"].startswith("https://")
     assert "CONVERSATION_STORAGE" in client.get("/api/v1/privacy/policy").json()["purposes"]
     assert "EXTERNAL_RTI_PORTAL_HANDOFF" in client.get("/api/v1/privacy/policy").json()["purposes"]
-    admin_only = client.post("/api/v1/auth/demo", json={"persona": "admin"}).json()
-    directory_first = client.get("/api/v1/officer/directory", headers={"Authorization": "Bearer " + admin_only["access_token"]}).json()
-    assert any(row["email"] == "demo-officer@nagarsuno.local" for row in directory_first)
-    citizen = client.post("/api/v1/auth/demo", json={"persona": "citizen"}).json()
-    officer = client.post("/api/v1/auth/demo", json={"persona": "officer"}).json()
-    admin = client.post("/api/v1/auth/demo", json={"persona": "admin"}).json()
-    assert citizen["role"] == "citizen" and officer["role"] == "officer" and admin["role"] == "admin"
-    citizen_headers = {"Authorization": "Bearer " + citizen["access_token"]}
-    officer_headers = {"Authorization": "Bearer " + officer["access_token"]}
-    admin_headers = {"Authorization": "Bearer " + admin["access_token"]}
-    assert client.get("/api/v1/officer/directory", headers=officer_headers).status_code == 403
+    group_id = "demo-group"
+    citizen_headers = demo_headers(client, persona="citizen", group_id=group_id)
+    officer_same_group = demo_headers(client, persona="officer", group_id=group_id)
+    officer_other_group = demo_headers(client, persona="officer", group_id="other-demo")
+
+    # Non-demo administrator access remains protected.
+    admin_headers = login(client, "admin@example.com")
+    assert client.get("/api/v1/officer/directory", headers=officer_same_group).status_code == 403
+
     directory = client.get("/api/v1/officer/directory", headers=admin_headers).json()
-    assert directory[0]["id"] == client.get("/api/v1/users/me", headers=officer_headers).json()["id"]
+    seeded_officer_id = next(row["id"] for row in directory if row["email"] == "officer@example.com")
     client.post("/api/v1/users/me/consents", headers=citizen_headers, json={"purpose": "CONVERSATION_STORAGE", "granted": True, "policy_version": "v1"})
     created = client.post("/api/v1/conversations", headers=citizen_headers, json={"language": "en"}).json()
     assert client.get("/api/v1/conversations", headers=citizen_headers).json()[0]["id"] == created["id"]
     draft = client.post("/api/v1/complaint-drafts", headers=citizen_headers, json={"category": "pothole", "description": "A deep pothole near the market", "location": "Demonstration market", **map_point()}).json()
     client.post(f"/api/v1/complaint-drafts/{draft['id']}/confirm?version={draft['version']}", headers=citizen_headers)
     case = client.post("/api/v1/cases", headers={**citizen_headers, "Idempotency-Key": "demo-case"}, json={"draft_id": draft["id"]}).json()
-    assert client.get(f"/api/v1/cases/{case['id']}", headers=officer_headers).status_code == 404
     task_id = client.get(f"/api/v1/cases/{case['id']}", headers=citizen_headers).json()["tasks"][0]["id"]
-    assert client.post(f"/api/v1/tasks/{task_id}/assign", headers=admin_headers, json={"officer_id": directory[0]["id"]}).status_code == 200
-    visible = client.get(f"/api/v1/cases/{case['id']}", headers=officer_headers).json()
-    assert visible["issue"]["location"] == "Demonstration market" and visible["tasks"][0]["assigned_to"] == directory[0]["id"]
+    # Demo session isolation: only the matching demo-group officer may read the case without assignment.
+    assert client.get(f"/api/v1/cases/{case['id']}", headers=officer_other_group).status_code == 404
+    same_group = client.get(f"/api/v1/cases/{case['id']}", headers=officer_same_group)
+    assert same_group.status_code == 200
+    assert same_group.json()["issue"]["location"] == "Demonstration market"
+
+    # Non-demo officers require explicit assignment by an administrator.
+    seeded_officer_headers = login(client, "officer@example.com")
+    assert client.get(f"/api/v1/cases/{case['id']}", headers=seeded_officer_headers).status_code == 404
+    assert client.post(f"/api/v1/tasks/{task_id}/assign", headers=admin_headers, json={"officer_id": seeded_officer_id}).status_code == 200
+    assigned = client.get(f"/api/v1/cases/{case['id']}", headers=seeded_officer_headers).json()
+    assert assigned["tasks"][0]["assigned_to"] == seeded_officer_id
     monkeypatch.setenv("APP_ENV", "production")
-    assert client.post("/api/v1/auth/demo", json={"persona": "citizen"}).status_code == 404
+    assert client.post("/api/v1/auth/demo", json=demo_login_payload(persona="citizen", group_id="prod-demo")).status_code == 404
 
 def test_valid_refreshes_are_never_throttled_but_invalid_ones_are(client):
     # Many people share one carrier-NAT IP; routine session refreshes must not

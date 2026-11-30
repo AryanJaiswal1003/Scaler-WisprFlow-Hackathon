@@ -1,4 +1,5 @@
 """BE-13: list endpoints are bounded and deterministically ordered."""
+from datetime import datetime, timedelta, timezone
 import app.main as main
 from app.db import session
 from app.main import app
@@ -12,7 +13,19 @@ def test_timeline_returns_the_most_recent_events_in_order(client, monkeypatch):
     case_id = new_case(client, citizen, "timeline-case")
     actor = client.get("/api/v1/users/me", headers=citizen).json()["id"]
     for db in app.dependency_overrides[session]():
-        for number in range(6): db.add(Event(case_id=case_id, actor_id=actor, kind="note", detail=f"note {number}")); db.flush()
+        # Ensure these synthetic events are strictly newer than any events emitted
+        # by case creation, even on platforms with coarse clock resolution.
+        base = datetime.now(timezone.utc) + timedelta(minutes=1)
+        for number in range(6):
+            db.add(
+                Event(
+                    case_id=case_id,
+                    actor_id=actor,
+                    kind="note",
+                    detail=f"note {number}",
+                    created_at=base + timedelta(seconds=number),
+                )
+            )
         db.commit()
     monkeypatch.setattr(main, "CASE_HISTORY_LIMIT", 3)
     rows = client.get(f"/api/v1/cases/{case_id}/timeline", headers=citizen).json()

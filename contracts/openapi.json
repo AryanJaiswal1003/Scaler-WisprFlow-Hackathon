@@ -509,11 +509,23 @@
       },
       "DemoLogin": {
         "properties": {
+          "group_id": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "minLength": 8,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Group Id"
+          },
           "persona": {
             "enum": [
               "citizen",
-              "officer",
-              "admin"
+              "officer"
             ],
             "title": "Persona",
             "type": "string"
