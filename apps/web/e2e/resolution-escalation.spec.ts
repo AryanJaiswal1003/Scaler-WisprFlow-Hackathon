@@ -18,9 +18,10 @@ const evidencePng = Buffer.from("89504e470d0a1a0a0000000d49484452000000140000001
 test("citizen disputes an officer response and prepares evidence-backed escalation", async ({ page }) => {
   test.setTimeout(180_000)
   const apiBase = process.env.NAGARSUNO_API_URL ?? "http://127.0.0.1:8000"
+  const demoGroupId = `e2e-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
 
-  async function demo(persona: "citizen" | "officer" | "admin") {
-    const response = await page.request.post(`${apiBase}/api/v1/auth/demo`, { data: { persona } })
+  async function demo(persona: "citizen" | "officer") {
+    const response = await page.request.post(`${apiBase}/api/v1/auth/demo`, { data: { persona, group_id: demoGroupId } })
     expect(response.status()).toBe(200)
     const session = await response.json() as { access_token: string; refresh_token: string }
     return { session, headers: { Authorization: `Bearer ${session.access_token}` } }
@@ -28,9 +29,6 @@ test("citizen disputes an officer response and prepares evidence-backed escalati
 
   const citizen = await demo("citizen")
   const officer = await demo("officer")
-  const admin = await demo("admin")
-  const officerMe = await page.request.get(`${apiBase}/api/v1/users/me`, { headers: officer.headers })
-  const officerId = ((await officerMe.json()) as { id: string }).id
 
   const draft = await page.request.post(`${apiBase}/api/v1/complaint-drafts`, {
     headers: citizen.headers,
@@ -59,14 +57,6 @@ test("citizen disputes an officer response and prepares evidence-backed escalati
   const road = tasks.find((task) => task.depends_on !== null)
   expect(water?.id).toBeTruthy()
   expect(road?.id).toBeTruthy()
-
-  for (const task of [water!, road!]) {
-    const assigned = await page.request.post(`${apiBase}/api/v1/tasks/${task.id}/assign`, {
-      headers: admin.headers,
-      data: { officer_id: officerId },
-    })
-    expect(assigned.status()).toBe(200)
-  }
   expect((await page.request.post(`${apiBase}/api/v1/tasks/${water!.id}/complete`, { headers: officer.headers, data: { note: "Leak inspection recorded complete" } })).status()).toBe(200)
   expect((await page.request.post(`${apiBase}/api/v1/tasks/${road!.id}/complete`, { headers: officer.headers, data: { note: "Road work recorded complete" } })).status()).toBe(200)
   const workEvidence = await page.request.post(`${apiBase}/api/v1/tasks/${road!.id}/evidence`, {
@@ -86,7 +76,7 @@ test("citizen disputes an officer response and prepares evidence-backed escalati
 
   await page.addInitScript((token) => {
     sessionStorage.setItem("nagarsuno.interface", "en")
-    sessionStorage.setItem("nagarsuno.refresh", token)
+    if (!sessionStorage.getItem("nagarsuno.refresh")) sessionStorage.setItem("nagarsuno.refresh", token)
   }, citizen.session.refresh_token)
   await page.goto(`/app/complaints/${caseId}`)
   await expect(page.getByRole("heading", { name: /Pothole and leaking water pipeline/i, level: 1 })).toBeVisible({ timeout: 30_000 })

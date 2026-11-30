@@ -69,7 +69,7 @@ for (const lang of languages) {
         localStorage.setItem("nagarsuno.interface", language)
         sessionStorage.setItem("nagarsuno.interface", language)
         localStorage.setItem("nagarsuno.voiceReplies", "off")
-        sessionStorage.setItem("nagarsuno.refresh", token)
+        if (!sessionStorage.getItem("nagarsuno.refresh")) sessionStorage.setItem("nagarsuno.refresh", token)
       }, { token: citizen.session.refresh_token, language: lang })
 
       await page.setViewportSize(viewport)

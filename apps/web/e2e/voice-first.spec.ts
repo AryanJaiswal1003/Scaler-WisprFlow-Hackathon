@@ -1,7 +1,4 @@
 import { expect, test } from "@playwright/test"
-import { mkdirSync } from "node:fs"
-import path from "node:path"
-import { fileURLToPath } from "node:url"
 import { listens, scriptedVoice, serverVoices, spoken, voiceDiagnostics } from "./voice-helpers"
 
 // Voice-first journeys against the real API. Browser speech recognition and
@@ -10,13 +7,9 @@ import { listens, scriptedVoice, serverVoices, spoken, voiceDiagnostics } from "
 // instead feeds real audio through Chromium's fake microphone to exercise the
 // recording path (MediaRecorder + pause detection) used with server speech.
 
-const here = path.dirname(fileURLToPath(import.meta.url))
-const shots = path.resolve(here, "../../../artifacts/frontend/redesign")
-mkdirSync(shots, { recursive: true })
-
 test.afterEach(async ({ page }, testInfo) => voiceDiagnostics(page, testInfo))
 
-test("a citizen reports and sends a complaint by voice alone", async ({ page }) => {
+test("a citizen reports and sends a complaint by voice alone", async ({ page }, testInfo) => {
   test.setTimeout(120_000)
   await page.context().grantPermissions(["geolocation"])
   await page.context().setGeolocation({ latitude: 12.9752, longitude: 77.6069, accuracy: 20 })
@@ -38,7 +31,7 @@ test("a citizen reports and sends a complaint by voice alone", async ({ page }) 
     expect.stringContaining("Thank you for speaking up"),
   ]))
   expect(await listens(page)).toBe(4)
-  await page.screenshot({ path: path.join(shots, "12-voice-first-sent.png"), fullPage: true })
+  await page.screenshot({ path: testInfo.outputPath("12-voice-first-sent.png"), fullPage: true })
 })
 
 test("Sahayak does not listen while the first sentence is still being sent", async ({ page }) => {
@@ -59,7 +52,7 @@ test("Sahayak does not listen while the first sentence is still being sent", asy
   expect(await listens(page)).toBe(3)
 })
 
-test("saying no keeps the complaint unsent, and the helper's voice can be switched off", async ({ page }) => {
+test("saying no keeps the complaint unsent, and the helper's voice can be switched off", async ({ page }, testInfo) => {
   test.setTimeout(120_000)
   await scriptedVoice(page, { utterances: [`Street light not working near the post office ${Date.now()}`, "no", "behind the old bus stand", "no"] })
   await page.goto("/")
@@ -70,7 +63,7 @@ test("saying no keeps the complaint unsent, and the helper's voice can be switch
   // "no" to using the phone's location: the helper says to tap the map, and nothing is sent.
   await expect(page.getByText("Okay. Please tap the map where the problem is, then tap Send my complaint.")).toBeVisible({ timeout: 20_000 })
   await expect(page).toHaveURL(/\/app\/report\//)
-  await page.screenshot({ path: path.join(shots, "11-voice-first-review.png"), fullPage: true })
+  await page.screenshot({ path: testInfo.outputPath("11-voice-first-review.png"), fullPage: true })
 
   const voice = page.getByRole("button", { name: /Sahayak's voice/ })
   await expect(voice).toHaveAttribute("aria-pressed", "true")

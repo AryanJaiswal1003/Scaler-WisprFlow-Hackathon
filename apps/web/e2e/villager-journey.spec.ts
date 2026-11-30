@@ -1,7 +1,4 @@
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test"
-import { mkdirSync } from "node:fs"
-import path from "node:path"
-import { fileURLToPath } from "node:url"
 
 // End-to-end journey for a first-time, low-literacy citizen on the redesigned
 // UI, driven through the real browser and the real API (no mocks):
@@ -9,40 +6,32 @@ import { fileURLToPath } from "node:url"
 // explicit send → officer works it → citizen says "not fixed" → escalated.
 
 const API = process.env.NAGARSUNO_API_URL ?? "http://127.0.0.1:8000"
-const here = path.dirname(fileURLToPath(import.meta.url))
-const shots = path.resolve(here, "../../../artifacts/frontend/redesign")
-mkdirSync(shots, { recursive: true })
 const photo = Buffer.from("89504e470d0a1a0a0000000d494844520000001400000014080200000002eb8a5a0000002a49444154789c63fccf403e60a2402fc3a866120113a91a90c1a866120113a91a90c1a866120145010600229c012723ed7cb40000000049454e44ae426082", "hex")
 
-async function token(request: APIRequestContext, persona: "citizen" | "officer" | "admin") {
-  const response = await request.post(`${API}/api/v1/auth/demo`, { data: { persona } })
+async function token(request: APIRequestContext, persona: "citizen" | "officer", demoGroupId: string) {
+  const response = await request.post(`${API}/api/v1/auth/demo`, { data: { persona, group_id: demoGroupId } })
   expect(response.ok(), `demo login ${persona}: ${response.status()} ${await response.text()}`).toBeTruthy()
-  return { Authorization: `Bearer ${(await response.json()).access_token}` }
+  const session = await response.json() as { access_token: string; refresh_token: string }
+  return { session, headers: { Authorization: `Bearer ${session.access_token}` } }
 }
 
-/** Officer side, through the public API: assign every task, complete them in dependency order, respond. */
-async function officerFinishesWork(request: APIRequestContext, caseId: string) {
-  const admin = await token(request, "admin")
-  const officer = await token(request, "officer")
-  const officerId = (await (await request.get(`${API}/api/v1/users/me`, { headers: officer })).json()).id
-  const detail = await (await request.get(`${API}/api/v1/cases/${caseId}`, { headers: admin })).json()
+/** Officer side, through the public API: complete tasks in dependency order, respond. */
+async function officerFinishesWork(request: APIRequestContext, caseId: string, demoGroupId: string, citizenHeaders: Record<string, string>) {
+  const officer = await token(request, "officer", demoGroupId)
+  const detail = await (await request.get(`${API}/api/v1/cases/${caseId}`, { headers: citizenHeaders })).json()
   const tasks: { id: string; key: string; depends_on: string | null }[] = detail.tasks
   expect(tasks.length).toBeGreaterThan(0)
-  for (const task of tasks) {
-    const assigned = await request.post(`${API}/api/v1/tasks/${task.id}/assign`, { headers: admin, data: { officer_id: officerId } })
-    expect(assigned.ok(), await assigned.text()).toBeTruthy()
-  }
   const done = new Set<string>()
   for (let round = 0; round < tasks.length && done.size < tasks.length; round += 1) {
     for (const task of tasks) {
       if (done.has(task.key) || (task.depends_on && !done.has(task.depends_on))) continue
-      const completed = await request.post(`${API}/api/v1/tasks/${task.id}/complete`, { headers: officer, data: { note: "Inspected and repaired" } })
+      const completed = await request.post(`${API}/api/v1/tasks/${task.id}/complete`, { headers: officer.headers, data: { note: "Inspected and repaired" } })
       expect(completed.ok(), await completed.text()).toBeTruthy()
       done.add(task.key)
     }
   }
   expect(done.size).toBe(tasks.length)
-  const response = await request.post(`${API}/api/v1/cases/${caseId}/official-responses`, { headers: officer, data: { text: "The pothole was filled on Tuesday." } })
+  const response = await request.post(`${API}/api/v1/cases/${caseId}/official-responses`, { headers: officer.headers, data: { text: "The pothole was filled on Tuesday." } })
   expect(response.ok(), await response.text()).toBeTruthy()
 }
 
@@ -51,20 +40,27 @@ async function noHorizontalOverflow(page: Page) {
   expect(overflow).toBeLessThanOrEqual(1)
 }
 
-test("a citizen reports in their own words, sends it, and disputes an unfinished fix", async ({ page, request }) => {
+test("a citizen reports in their own words, sends it, and disputes an unfinished fix", async ({ page, request }, testInfo) => {
   test.setTimeout(240_000)
-  await page.addInitScript(() => { localStorage.setItem("nagarsuno.interface", "en"); sessionStorage.setItem("nagarsuno.interface", "en") })
+  const demoGroupId = `e2e-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
+  const citizen = await token(request, "citizen", demoGroupId)
+  await page.addInitScript(({ groupId, refresh }) => {
+    localStorage.setItem("nagarsuno.interface", "en")
+    sessionStorage.setItem("nagarsuno.interface", "en")
+    localStorage.setItem("nagarsuno.demo_group_id", groupId)
+    if (!sessionStorage.getItem("nagarsuno.refresh")) sessionStorage.setItem("nagarsuno.refresh", refresh)
+  }, { groupId: demoGroupId, refresh: citizen.session.refresh_token })
   await page.context().grantPermissions(["geolocation"])
   await page.context().setGeolocation({ latitude: 12.9752, longitude: 77.6069, accuracy: 25 })
 
   // 1. Landing: plain promise, one box, labelled voice + photo + send.
   await page.goto("/")
   await expect(page.getByRole("heading", { level: 1, name: "Tell us what is broken. We help get it fixed." })).toBeVisible()
-  await expect(page.getByRole("button", { name: "Speak" })).toBeVisible()
+  await expect(page.getByRole("button", { name: "Tap and speak" })).toBeVisible()
   await expect(page.getByRole("button", { name: "Send answer" })).toBeDisabled()
   const words = `Big pothole near the MG Road bus stop, two bikes fell last week ${Date.now()}`
   await page.getByRole("textbox", { name: "Report an issue" }).fill(words)
-  await page.screenshot({ path: path.join(shots, "01-landing.png"), fullPage: true })
+  await page.screenshot({ path: testInfo.outputPath("01-landing.png"), fullPage: true })
   await page.getByRole("button", { name: "Send answer" }).click()
 
   // 2. The sentence is kept and the category is understood without a menu.
@@ -80,7 +76,7 @@ test("a citizen reports in their own words, sends it, and disputes an unfinished
 
   // 3. Where: the place was already said, so it is offered back instead of asked again.
   await expect(page.getByText("You said it is near the MG Road bus stop. Is that the place?").first()).toBeVisible()
-  await page.screenshot({ path: path.join(shots, "10-helper-conversation.png"), fullPage: true })
+  await page.screenshot({ path: testInfo.outputPath("10-helper-conversation.png"), fullPage: true })
   await page.getByRole("button", { name: "Yes, that is the place" }).click()
   await expect(page.getByRole("heading", { name: "Check your report" })).toBeVisible({ timeout: 20_000 })
   await expect(page.locator("[aria-current=step]")).toContainText("Check")
@@ -98,7 +94,7 @@ test("a citizen reports in their own words, sends it, and disputes an unfinished
   await page.getByLabel(/Keep my photo private/).check()
   await page.getByRole("button", { name: "Add this photo" }).click()
   await expect(page.getByRole("button", { name: "Remove photo" })).toBeVisible({ timeout: 20_000 })
-  await page.screenshot({ path: path.join(shots, "02-check-your-report.png"), fullPage: true })
+  await page.screenshot({ path: testInfo.outputPath("02-check-your-report.png"), fullPage: true })
 
   // 5. Explicit approval: nothing is sent until "Yes, send my complaint".
   await page.getByRole("button", { name: "Send my complaint" }).click()
@@ -110,7 +106,7 @@ test("a citizen reports in their own words, sends it, and disputes an unfinished
   await expect(page.getByRole("heading", { name: "Thank you for speaking up" })).toBeVisible()
   await expect(page.getByText("Where is my complaint?")).toBeVisible()
   await expect(page.locator("[aria-current=step]")).toContainText("With officer")
-  await page.screenshot({ path: path.join(shots, "03-complaint-sent.png"), fullPage: true })
+  await page.screenshot({ path: testInfo.outputPath("03-complaint-sent.png"), fullPage: true })
 
   // 6. Home lists it with a plain next step.
   await page.getByRole("link", { name: "Home" }).first().click()
@@ -119,7 +115,7 @@ test("a citizen reports in their own words, sends it, and disputes an unfinished
   await expect(card.getByText("Waiting for an officer to take it up")).toBeVisible()
 
   // 7. The office works it (via the real API) and the citizen is asked to check.
-  await officerFinishesWork(request, caseId)
+  await officerFinishesWork(request, caseId, demoGroupId, citizen.headers)
   await page.reload()
   // The demo citizen is shared with other specs, so assert on this complaint, not a global count.
   await expect(page.getByRole("tab", { name: /Needs you/ })).toContainText(/[1-9]/, { timeout: 20_000 })
@@ -129,7 +125,7 @@ test("a citizen reports in their own words, sends it, and disputes an unfinished
   await card.getByRole("link", { name: /Is it fixed\?/ }).click()
   await expect(page.getByRole("heading", { name: "Is it fixed?" })).toBeVisible()
   await expect(page.getByText("“The pothole was filled on Tuesday.”")).toBeVisible()
-  await page.screenshot({ path: path.join(shots, "04-is-it-fixed.png"), fullPage: true })
+  await page.screenshot({ path: testInfo.outputPath("04-is-it-fixed.png"), fullPage: true })
 
   // 8. "No, not fixed" records a dispute against the reviewed assessment.
   await page.getByRole("button", { name: "No, not fixed" }).click()
@@ -137,14 +133,13 @@ test("a citizen reports in their own words, sends it, and disputes an unfinished
   await page.getByRole("button", { name: "I do not accept this response" }).click()
   await expect(page.getByText("Sent for a higher review").first()).toBeVisible({ timeout: 20_000 })
   await expect(page.getByRole("heading", { name: "Is it fixed?" })).toHaveCount(0)
-  const citizen = await token(request, "citizen")
-  const feedbackResponse = await request.get(`${API}/api/v1/cases/${caseId}/feedback`, { headers: citizen })
+  const feedbackResponse = await request.get(`${API}/api/v1/cases/${caseId}/feedback`, { headers: citizen.headers })
   expect(feedbackResponse.status(), await feedbackResponse.text()).toBe(200)
   const feedback = await feedbackResponse.json()
   expect(feedback.at(-1)).toMatchObject({ decision: "DISPUTED", comment: "Still a deep hole, only gravel was thrown in." })
 })
 
-test("a Hindi speaker can report in Hindi and the category is understood", async ({ page }) => {
+test("a Hindi speaker can report in Hindi and the category is understood", async ({ page }, testInfo) => {
   test.setTimeout(120_000)
   await page.addInitScript(() => { localStorage.setItem("nagarsuno.interface", "hi"); sessionStorage.setItem("nagarsuno.interface", "hi") })
   await page.goto("/")
@@ -156,17 +151,17 @@ test("a Hindi speaker can report in Hindi and the category is understood", async
   await expect(page.getByText("समझ गया। समस्या:")).toBeVisible({ timeout: 20_000 })
   await expect(page.getByRole("button", { name: "सुनें" }).first()).toBeVisible()
   await expect(page.locator("[aria-current=step]")).toContainText("कहाँ")
-  await page.screenshot({ path: path.join(shots, "05-hindi-report.png"), fullPage: true })
+  await page.screenshot({ path: testInfo.outputPath("05-hindi-report.png"), fullPage: true })
 })
 
-test("phones get a bottom tab bar, big targets and no sideways scrolling", async ({ browser }) => {
+test("phones get a bottom tab bar, big targets and no sideways scrolling", async ({ browser }, testInfo) => {
   test.setTimeout(120_000)
   const context = await browser.newContext({ viewport: { width: 375, height: 812 }, isMobile: true, hasTouch: true })
   const page = await context.newPage()
   await page.addInitScript(() => { localStorage.setItem("nagarsuno.interface", "kn"); sessionStorage.setItem("nagarsuno.interface", "kn") })
   await page.goto("/")
   await noHorizontalOverflow(page)
-  await page.screenshot({ path: path.join(shots, "06-mobile-landing-kannada.png"), fullPage: true })
+  await page.screenshot({ path: testInfo.outputPath("06-mobile-landing-kannada.png"), fullPage: true })
   await page.getByRole("button", { name: "ನಾಗರಿಕರಾಗಿ ಪ್ರವೇಶ" }).click()
   await page.waitForURL(/\/app$/, { timeout: 30_000 })
   const tabs = page.getByRole("navigation", { name: /·$/ })
@@ -176,6 +171,6 @@ test("phones get a bottom tab bar, big targets and no sideways scrolling", async
   expect(smallest).toBeGreaterThanOrEqual(44)
   await expect(page.getByRole("heading", { level: 1, name: "ಇಂದು ಏನನ್ನು ಸರಿಪಡಿಸಬೇಕು?" })).toBeVisible()
   await noHorizontalOverflow(page)
-  await page.screenshot({ path: path.join(shots, "07-mobile-home-kannada.png") })
+  await page.screenshot({ path: testInfo.outputPath("07-mobile-home-kannada.png") })
   await context.close()
 })

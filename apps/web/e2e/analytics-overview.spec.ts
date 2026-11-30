@@ -17,11 +17,12 @@ const point = fixtures.points.alpha as {
 test("citizen home lists own complaints without analytics while the officer desk shows role-scoped stored analytics", async ({ page }) => {
   test.setTimeout(180_000)
   const apiBase = process.env.NAGARSUNO_API_URL ?? "http://127.0.0.1:8000"
+  const demoGroupId = `e2e-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
 
   await page.addInitScript(() => sessionStorage.setItem("nagarsuno.interface", "en"))
 
-  async function demo(persona: "citizen" | "officer" | "admin") {
-    const response = await page.request.post(`${apiBase}/api/v1/auth/demo`, { data: { persona } })
+  async function demo(persona: "citizen" | "officer") {
+    const response = await page.request.post(`${apiBase}/api/v1/auth/demo`, { data: { persona, group_id: demoGroupId } })
     expect(response.status()).toBe(200)
     const session = await response.json() as { access_token: string; refresh_token: string }
     return { session, headers: { Authorization: `Bearer ${session.access_token}` } }
@@ -29,9 +30,6 @@ test("citizen home lists own complaints without analytics while the officer desk
 
   const citizen = await demo("citizen")
   const officer = await demo("officer")
-  const admin = await demo("admin")
-  const officerMe = await page.request.get(`${apiBase}/api/v1/users/me`, { headers: officer.headers })
-  const officerId = ((await officerMe.json()) as { id: string }).id
   const marker = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
   const description = `Streetlight analytics case near the school gate ${marker}`
 
@@ -60,12 +58,6 @@ test("citizen home lists own complaints without analytics while the officer desk
     const caseResponse = await page.request.get(`${apiBase}/api/v1/cases/${caseId}`, { headers: citizen.headers })
     const tasks = ((await caseResponse.json()) as { tasks: { id: string }[] }).tasks
     expect(tasks.length).toBeGreaterThan(0)
-    for (const task of tasks) {
-      expect((await page.request.post(`${apiBase}/api/v1/tasks/${task.id}/assign`, {
-        headers: admin.headers,
-        data: { officer_id: officerId },
-      })).status()).toBe(200)
-    }
     return caseId
   }
 
@@ -77,7 +69,7 @@ test("citizen home lists own complaints without analytics while the officer desk
   // Created last so it is the newest complaint and sits on the first page of the citizen's list.
   await createAssignedCase(description, `analytics-browser-${marker}`)
 
-  await page.addInitScript((token) => sessionStorage.setItem("nagarsuno.refresh", token), citizen.session.refresh_token)
+  await page.addInitScript((token) => { if (!sessionStorage.getItem("nagarsuno.refresh")) sessionStorage.setItem("nagarsuno.refresh", token) }, citizen.session.refresh_token)
   await page.goto("/app")
   await expect(page.getByRole("heading", { name: "What needs fixing today?", level: 1 })).toBeVisible({ timeout: 30_000 })
   // The citizen home is a plain list of the citizen's own complaints; analytics moved to the officer desk.
@@ -97,7 +89,7 @@ test("citizen home lists own complaints without analytics while the officer desk
   const officerPage = await page.context().newPage()
   await officerPage.addInitScript((token) => {
     sessionStorage.setItem("nagarsuno.interface", "en")
-    sessionStorage.setItem("nagarsuno.refresh", token)
+    if (!sessionStorage.getItem("nagarsuno.refresh")) sessionStorage.setItem("nagarsuno.refresh", token)
   }, officer.session.refresh_token)
   await officerPage.goto("/officer")
   await expect(officerPage.getByRole("heading", { name: "Officer desk", level: 1 })).toBeVisible({ timeout: 30_000 })

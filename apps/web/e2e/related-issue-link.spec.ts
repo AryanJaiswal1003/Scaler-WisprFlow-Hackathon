@@ -49,7 +49,7 @@ test("citizen explicitly links a related report without merging complaints", asy
   const second = await createCase("Second citizen report for the same open pothole at the crossing", "related-link-second")
 
   await page.addInitScript((token) => {
-    sessionStorage.setItem("nagarsuno.refresh", token)
+    if (!sessionStorage.getItem("nagarsuno.refresh")) sessionStorage.setItem("nagarsuno.refresh", token)
     sessionStorage.setItem("nagarsuno.interface", "en")
   }, session.refresh_token)
   await page.goto(`/app/complaints/${second.id}`)

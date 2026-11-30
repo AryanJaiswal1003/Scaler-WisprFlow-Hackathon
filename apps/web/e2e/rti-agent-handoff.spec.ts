@@ -19,6 +19,7 @@ test("RTI agent fills a disputed case form and keeps portal handoff honest", asy
   test.setTimeout(180_000)
   const apiBase = process.env.NAGARSUNO_API_URL ?? "http://127.0.0.1:8000"
   const description = `Streetlight dark for weeks on RTI test lane ${Date.now()}`
+  const demoGroupId = `e2e-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
 
   await page.addInitScript(() => {
     sessionStorage.setItem("nagarsuno.interface", "en")
@@ -28,8 +29,8 @@ test("RTI agent fills a disputed case form and keeps portal handoff honest", asy
     }) as typeof window.open
   })
 
-  async function demo(persona: "citizen" | "officer" | "admin") {
-    const response = await page.request.post(`${apiBase}/api/v1/auth/demo`, { data: { persona } })
+  async function demo(persona: "citizen" | "officer") {
+    const response = await page.request.post(`${apiBase}/api/v1/auth/demo`, { data: { persona, group_id: demoGroupId } })
     expect(response.status()).toBe(200)
     const session = await response.json() as { access_token: string; refresh_token: string }
     return { session, headers: { Authorization: `Bearer ${session.access_token}` } }
@@ -37,9 +38,10 @@ test("RTI agent fills a disputed case form and keeps portal handoff honest", asy
 
   const citizen = await demo("citizen")
   const officer = await demo("officer")
-  const admin = await demo("admin")
-  const officerMe = await page.request.get(`${apiBase}/api/v1/users/me`, { headers: officer.headers })
-  const officerId = ((await officerMe.json()) as { id: string }).id
+  await page.addInitScript(({ groupId, refresh }) => {
+    localStorage.setItem("nagarsuno.demo_group_id", groupId)
+    if (!sessionStorage.getItem("nagarsuno.refresh")) sessionStorage.setItem("nagarsuno.refresh", refresh)
+  }, { groupId: demoGroupId, refresh: citizen.session.refresh_token })
 
   const draft = await page.request.post(`${apiBase}/api/v1/complaint-drafts`, {
     headers: citizen.headers,
@@ -68,11 +70,6 @@ test("RTI agent fills a disputed case form and keeps portal handoff honest", asy
   expect(tasks.length).toBeGreaterThan(0)
 
   for (const task of tasks) {
-    const assigned = await page.request.post(`${apiBase}/api/v1/tasks/${task.id}/assign`, {
-      headers: admin.headers,
-      data: { officer_id: officerId },
-    })
-    expect(assigned.status()).toBe(200)
     expect((await page.request.post(`${apiBase}/api/v1/tasks/${task.id}/complete`, { headers: officer.headers, data: { note: "Streetlight repair recorded complete" } })).status()).toBe(200)
   }
 
@@ -96,8 +93,7 @@ test("RTI agent fills a disputed case form and keeps portal handoff honest", asy
   })
   expect(disputed.status()).toBe(200)
 
-  await page.goto("/")
-  await page.getByRole("button", { name: "Enter as a citizen" }).click()
+  await page.goto("/app")
   await expect(page.getByRole("heading", { name: "What needs fixing today?", exact: true, level: 1 })).toBeVisible({ timeout: 30_000 })
   const mine = page.getByRole("region", { name: "My complaints" })
   // A disputed complaint has been sent for a higher review, so it is listed under "In progress".

@@ -47,7 +47,7 @@ test("citizen home keeps a long complaint history behind \"Show more\" and filte
 
   await page.addInitScript((token) => {
     sessionStorage.setItem("nagarsuno.interface", "en")
-    sessionStorage.setItem("nagarsuno.refresh", token)
+    if (!sessionStorage.getItem("nagarsuno.refresh")) sessionStorage.setItem("nagarsuno.refresh", token)
   }, session.refresh_token)
   await page.goto("/app")
   await expect(page.getByRole("heading", { name: "What needs fixing today?", exact: true, level: 1 })).toBeVisible({ timeout: 30_000 })
