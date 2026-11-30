@@ -194,8 +194,8 @@ export function CasePage({ desk }: { desk: "citizen" | "officer" }) {
           ) : null}
         </details>
       ) : null}
-      <details className="min-w-0 overflow-x-clip rounded-civic-xl border border-line bg-white p-5 shadow-civic-md sm:p-6" open={taskOrderExpanded} onToggle={(event) => setTaskOrderExpanded(event.currentTarget.open)}>
-        <summary className="cursor-pointer text-2xl font-semibold text-navy">{t("dependencies")} ({data.tasks.length})</summary>
+      <details data-testid="case-dependencies" className="min-w-0 overflow-x-clip rounded-civic-xl border border-line bg-white p-5 shadow-civic-md sm:p-6" open={taskOrderExpanded} onToggle={(event) => setTaskOrderExpanded(event.currentTarget.open)}>
+        <summary data-testid="case-dependencies-summary" className="cursor-pointer text-2xl font-semibold text-navy">{t("dependencies")} ({data.tasks.length})</summary>
         {taskOrderExpanded ? <div className="mt-4"><DependencyView tasks={data.tasks} reasons={data.routing_snapshot?.dependencies} /></div> : null}
       </details>
       {desk === "officer" && principal?.role === "admin" ? (
@@ -337,8 +337,8 @@ export function CasePage({ desk }: { desk: "citizen" | "officer" }) {
         </section>
       ) : null}
       <CitizenSummary data={data} resolution={resolution.data} onDecided={reload} />
-      <details className="group min-w-0 rounded-civic-xl border border-line bg-surface/60 p-4 sm:p-5" open={escalating || undefined}>
-        <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 font-semibold text-ink marker:content-none [&::-webkit-details-marker]:hidden">
+      <details data-testid="case-full-record" className="group min-w-0 rounded-civic-xl border border-line bg-surface/60 p-4 sm:p-5" open={escalating || undefined}>
+        <summary data-testid="case-full-record-summary" className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 font-semibold text-ink marker:content-none [&::-webkit-details-marker]:hidden">
           <span className="type-card text-plum">{t("c_fullRecord")}</span>
           <span className="rounded-full bg-secondary px-3 py-1 text-sm text-muted group-open:hidden">+</span>
         </summary>

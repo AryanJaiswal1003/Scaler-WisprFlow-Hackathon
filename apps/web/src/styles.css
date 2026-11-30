@@ -93,6 +93,7 @@
 html {
   color-scheme: light;
   background: var(--color-canvas);
+  scroll-padding-top: calc(var(--nagarsuno-header-height, 72px) + 12px);
 }
 body {
   margin: 0;

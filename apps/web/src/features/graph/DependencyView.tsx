@@ -19,10 +19,10 @@ export function DependencyView({ tasks, reasons = [] }: { tasks: RoutingTask[]; 
   }))
   const edges = tasks.flatMap((task) => task.depends_on ? [{ id: `${task.depends_on}-${task.key}`, source: task.depends_on, target: task.key }] : [])
   return (
-    <Surface className="grid min-w-0 gap-6 p-5 sm:p-7">
+    <Surface data-testid="dependency-view" className="grid min-w-0 gap-6 p-5 sm:p-7">
       <header className="grid gap-2">
         <p className="text-sm font-semibold uppercase tracking-[0.18em] text-muted">{t("routingTitle")}</p>
-        <h2 className="serif text-3xl text-navy">{t("dependencies")}</h2>
+        <h2 data-testid="dependency-view-heading" className="serif text-3xl text-navy">{t("dependencies")}</h2>
         <p className="max-w-2xl text-muted">{t("listNote")}</p>
       </header>
       <ol className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">

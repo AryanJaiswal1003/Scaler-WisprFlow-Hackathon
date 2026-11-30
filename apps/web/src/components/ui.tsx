@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from "react"
+import { useEffect, useRef, useState, type ButtonHTMLAttributes, type ComponentPropsWithoutRef, type ReactNode } from "react"
 import { Languages, LoaderCircle, type LucideIcon } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { useTranslation } from "react-i18next"
@@ -12,7 +12,12 @@ export function StatusLine({ code, officer = false }: { code?: string | null; of
   const { t } = useTranslation()
   const specific = officer && code ? t(`officer_status_${code}`, { defaultValue: "" }) : ""
   const label = specific || textValue(t, code)
-  return <span className="inline-flex min-h-8 items-center gap-2 rounded-full bg-soft-accent px-3 text-sm text-ink"><span className="h-2.5 w-2.5 shrink-0 rounded-full bg-teal" aria-hidden="true" />{label}</span>
+  return (
+    <span className="inline-flex min-h-8 max-w-full items-center gap-2 rounded-full bg-soft-accent px-3 py-1 text-sm leading-snug text-ink">
+      <span className="h-2.5 w-2.5 shrink-0 rounded-full bg-teal" aria-hidden="true" />
+      <span className="min-w-0 whitespace-normal break-words">{label}</span>
+    </span>
+  )
 }
 
 export function DecisionLine({ decision }: { decision?: { assessment_version: number; decision: string; comment: string } | null }) {
@@ -50,8 +55,8 @@ export function VoiceActionIcon({ recording = false, live = false, className = "
   )
 }
 
-export function Surface({ children, className = "" }: { children: ReactNode; className?: string }) {
-  return <section className={cn("min-w-0 overflow-x-clip rounded-civic-xl border border-line bg-surface shadow-civic-md", className)}>{children}</section>
+export function Surface({ children, className = "", ...rest }: { children: ReactNode; className?: string } & Omit<ComponentPropsWithoutRef<"section">, "className" | "children">) {
+  return <section {...rest} className={cn("min-w-0 overflow-x-clip rounded-civic-xl border border-line bg-surface shadow-civic-md", className)}>{children}</section>
 }
 
 function EmptyMark() {
@@ -224,10 +229,23 @@ export function AppFrame({ title, home, links, menu, children }: { title: string
   const { t } = useTranslation()
   const location = useLocation()
   const tabbed = links.filter((link) => link.icon)
+  const headerRef = useRef<HTMLElement | null>(null)
+  useEffect(() => {
+    const node = headerRef.current
+    if (!node || typeof ResizeObserver === "undefined") return
+    const root = document.documentElement
+    const apply = () => {
+      root.style.setProperty("--nagarsuno-header-height", `${Math.ceil(node.getBoundingClientRect().height)}px`)
+    }
+    apply()
+    const observer = new ResizeObserver(() => apply())
+    observer.observe(node)
+    return () => observer.disconnect()
+  }, [])
   return (
     <div className="min-h-screen bg-canvas">
       <a href="#content" className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-50 focus:rounded-full focus:bg-surface focus:px-4 focus:py-2">{t("skip")}</a>
-      <header className="glass sticky top-0 z-30 border-x-0 border-t-0 border-b border-line/70">
+      <header ref={headerRef} className="glass sticky top-0 z-30 border-x-0 border-t-0 border-b border-line/70">
         <div className="mx-auto flex w-full max-w-6xl items-center justify-between gap-2 px-3 py-3 sm:gap-3 sm:px-6">
           <Link to={home} className="inline-flex min-h-11 min-w-0 items-center gap-2" aria-label={title}>
             <span className="dusk-gradient grain size-8 rounded-full shadow-civic-sm" aria-hidden="true" />
