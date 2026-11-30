@@ -11,6 +11,7 @@ export const kn: { [K in keyof typeof en]: string } = {
   signOut: "ಸೈನ್ ಔಟ್",
   language: "ಭಾಷೆ",
   interfaceLanguage: "ತೆರೆ ಭಾಷೆ",
+  interfaceLanguageOptions: "ತೆರೆ ಭಾಷೆ ಆಯ್ಕೆಗಳು",
   translationsNote: "ಹಿಂದಿ ಮತ್ತು ಕನ್ನಡ ಪಠ್ಯಕ್ಕೆ ಪ್ರತ್ಯೇಕ ಮಾನವ ಅನುವಾದ ಪರಿಶೀಲನೆ ಆಗಿಲ್ಲ.",
   account: "ಖಾತೆ",
   home: "ಮುಖಪುಟ",

@@ -43,12 +43,14 @@ test("public landing composer uses chatbox controls and sends typed text straigh
   await page.setViewportSize({ width: 390, height: 844 })
 
   await page.goto("/")
-  await page.getByLabel("Interface language").selectOption("hi")
+  await page.getByLabel("Interface language", { exact: true }).click()
+  await page.getByRole("radio", { name: /^हिन्दी/ }).click()
   await expect(page.locator("html")).toHaveAttribute("lang", "hi")
   await expect(page.getByRole("button", { name: "नागरिक के रूप में प्रवेश" })).toBeVisible()
   await expect(page.getByRole("textbox", { name: "समस्या दर्ज करें" })).toBeVisible()
   await expect.poll(() => page.evaluate(() => localStorage.getItem("nagarsuno.interface"))).toBe("hi")
-  await page.getByLabel("इंटरफ़ेस भाषा").selectOption("en")
+  await page.getByLabel("इंटरफ़ेस भाषा", { exact: true }).click()
+  await page.getByRole("radio", { name: /^English/ }).click()
   await expect(page.locator("html")).toHaveAttribute("lang", "en")
 
   const landingComposer = page.getByRole("textbox", { name: "Report an issue" })

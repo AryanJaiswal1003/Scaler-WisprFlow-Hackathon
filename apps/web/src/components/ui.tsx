@@ -116,7 +116,7 @@ export function LanguageSelect() {
       </summary>
       <div className="absolute right-0 z-50 mt-2 w-72 max-w-[calc(100vw-2rem)] rounded-civic-lg border border-line bg-surface p-2 shadow-civic-lg">
         <p className="px-3 py-2 text-xs font-semibold uppercase tracking-[0.14em] text-muted">{t("interfaceLanguage")}</p>
-        <div role="radiogroup" aria-label={t("interfaceLanguage")} className="grid gap-2 p-1">
+        <div role="radiogroup" aria-label={t("interfaceLanguageOptions")} className="grid gap-2 p-1">
           {interfaceLanguages.map((language) => {
             const checked = language.code === current
             return (

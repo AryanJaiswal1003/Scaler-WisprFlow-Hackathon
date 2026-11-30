@@ -11,6 +11,7 @@ export const hi: { [K in keyof typeof en]: string } = {
   signOut: "साइन आउट",
   language: "भाषा",
   interfaceLanguage: "इंटरफ़ेस भाषा",
+  interfaceLanguageOptions: "इंटरफ़ेस भाषा विकल्प",
   translationsNote: "हिन्दी और कन्नड़ पाठ की अलग मानव अनुवाद समीक्षा नहीं हुई है।",
   account: "खाता",
   home: "होम",

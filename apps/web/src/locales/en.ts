@@ -9,6 +9,7 @@ export const en = {
   signOut: "Sign out",
   language: "Language",
   interfaceLanguage: "Interface language",
+  interfaceLanguageOptions: "Interface language options",
   translationsNote: "Hindi and Kannada interface text has not had a separate human translation review.",
   account: "Account",
   home: "Home",
