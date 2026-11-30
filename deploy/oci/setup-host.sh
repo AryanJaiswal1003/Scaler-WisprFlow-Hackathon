@@ -9,7 +9,7 @@ set -eu
 export DEBIAN_FRONTEND=noninteractive
 
 apt-get update
-apt-get install -y --no-install-recommends ca-certificates curl git iptables iptables-persistent
+apt-get install -y --no-install-recommends ca-certificates curl git iptables iptables-persistent openssl
 
 curl -fsSL https://get.docker.com | sh
 
