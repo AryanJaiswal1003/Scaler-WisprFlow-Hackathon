@@ -22,16 +22,19 @@ def main() -> int:
     caps = client.get("/api/v1/system/capabilities").json()
     print("maps", caps.get("maps"))
 
-    def demo(persona: str) -> dict:
-        return client.post("/api/v1/auth/demo", json={"persona": persona}).json()
+    def demo(persona: str, *, group_id: str) -> dict:
+        response = client.post("/api/v1/auth/demo", json={"persona": persona, "group_id": group_id})
+        response.raise_for_status()
+        body = response.json()
+        if "access_token" not in body:
+            raise KeyError("access_token")
+        return body
 
-    citizen = demo("citizen")
-    officer = demo("officer")
-    admin = demo("admin")
+    group_id = "e2e-smoke"
+    citizen = demo("citizen", group_id=group_id)
+    officer = demo("officer", group_id=group_id)
     ch = {"Authorization": f"Bearer {citizen['access_token']}"}
     oh = {"Authorization": f"Bearer {officer['access_token']}"}
-    ah = {"Authorization": f"Bearer {admin['access_token']}"}
-    officer_id = client.get("/api/v1/users/me", headers=oh).json()["id"]
 
     client.post("/api/v1/users/me/consents", headers=ch, json={"purpose": "CONVERSATION_STORAGE", "granted": True, "policy_version": "v1"})
     conversation = client.post("/api/v1/conversations", headers=ch, json={}).json()
@@ -92,12 +95,7 @@ def main() -> int:
     assert issue["latitude"] is not None and issue["longitude"] is not None
 
     tasks = detail["tasks"]
-    for task in tasks:
-        assigned = client.post(f"/api/v1/tasks/{task['id']}/assign", headers=ah, json={"officer_id": officer_id})
-        print("assign", task["action"], assigned.status_code)
-        assigned.raise_for_status()
-
-    water = next(task for task in tasks if "water" in task["action"].lower() or task["key"] == "water")
+    water = next(task for task in tasks if task["key"] == "water")
     road = next(task for task in tasks if task["id"] != water["id"])
     blocked = client.post(f"/api/v1/tasks/{road['id']}/complete", headers=oh, json={"note": "Too early"})
     print("road_before_water", blocked.status_code)
