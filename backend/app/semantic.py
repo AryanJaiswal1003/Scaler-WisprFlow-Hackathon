@@ -1,7 +1,10 @@
+import os
+
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from .embeddings import EmbeddingUnavailable, content_hash, cosine_similarity, embed_image, embed_text
+from .geo import distance_m
 from .issue_links import nearby_candidates
 from .models import Case, Draft, EmbeddingRecord, Evidence, Issue, User
 from .storage_service import StorageUnavailable, asset_descriptor, read_descriptor
@@ -14,6 +17,23 @@ SEMANTIC_LIMITATIONS = [
     "Only records the caller can already read are considered.",
     "Private text or images are sent to Azure only with current consent.",
 ]
+
+
+def same_report_radius_m() -> float:
+    """How close an earlier report must be to count as possibly the same problem."""
+    return float(os.getenv("SAME_REPORT_RADIUS_M", "150"))
+
+
+def same_photo_threshold() -> float:
+    """Image-fingerprint cosine similarity at which two photos are treated as the same problem.
+
+    A starting value; calibrate it with real photo pairs from the field.
+    """
+    return float(os.getenv("SAME_REPORT_PHOTO_SIMILARITY", "0.85"))
+
+
+def same_words_threshold() -> float:
+    return float(os.getenv("SAME_REPORT_TEXT_SIMILARITY", "0.9"))
 
 
 def _text_for(category: str | None, description: str, location: str | None) -> str:
@@ -145,20 +165,26 @@ def related_with_semantics(db: Session, user: User, draft: Draft, radius_m: int,
                 image_anchors.append(record)
                 semantic_available = True
 
+    same: tuple[float, int, dict] | None = None
     for case, issue in _visible_cases(db, user):
         if case.draft_id == draft.id:
             continue
-        semantic_scores: list[float] = []
+        own = case.owner_id == user.id
+        text_scores: list[float] = []
+        image_scores: list[float] = []
         if text_anchor:
-            target = case_text_embedding(db, case, issue) if case.owner_id == user.id else _latest_embedding(db, source_type="case", source_id=case.id, modality="text")
+            target = case_text_embedding(db, case, issue) if own else _latest_embedding(db, source_type="case", source_id=case.id, modality="text")
             if target:
                 score = _score(text_anchor, target)
                 if score is not None:
-                    semantic_scores.append(score)
-        if image_anchors and case.owner_id == user.id:
-            for evidence in db.scalars(select(Evidence).where(Evidence.draft_id == case.draft_id, Evidence.owner_id == user.id)).all():
+                    text_scores.append(score)
+        if image_anchors:
+            # Your own photos may be fingerprinted now. Another person's photos are compared
+            # only through fingerprints stored when they checked their own report with consent;
+            # their photos are never sent anywhere on your behalf.
+            for evidence in db.scalars(select(Evidence).where(Evidence.draft_id == case.draft_id, Evidence.owner_id == case.owner_id)).all():
                 try:
-                    target = evidence_image_embedding(db, evidence, allow_provider_call=True)
+                    target = evidence_image_embedding(db, evidence, allow_provider_call=True) if own else _latest_embedding(db, source_type="evidence", source_id=evidence.id, modality="image")
                 except (EmbeddingUnavailable, StorageUnavailable) as exc:
                     provider_errors.append(str(exc))
                     continue
@@ -167,7 +193,9 @@ def related_with_semantics(db: Session, user: User, draft: Draft, radius_m: int,
                 for anchor in image_anchors:
                     score = _score(anchor, target)
                     if score is not None:
-                        semantic_scores.append(score)
+                        image_scores.append(score)
+        same = _closer_same_report(same, draft, case, issue, own, image_scores, text_scores)
+        semantic_scores = [*text_scores, *image_scores] if own else text_scores
         if not semantic_scores:
             continue
         best = max(semantic_scores)
@@ -184,5 +212,30 @@ def related_with_semantics(db: Session, user: User, draft: Draft, radius_m: int,
     base["truncated"] = bool(base.get("truncated")) or len(ranked) > 50
     base["limitations"] = list(dict.fromkeys(limitations))
     base["semantic"] = {"available": semantic_available, "text_allowed": text_allowed, "image_allowed": image_allowed, "provider": "azure"}
+    base["likely_same"] = same[2] if same else None
     db.commit()
     return base
+
+
+def _closer_same_report(current: tuple[float, int, dict] | None, draft: Draft, case: Case, issue: Issue, own: bool, image_scores: list[float], text_scores: list[float]) -> tuple[float, int, dict] | None:
+    """Keep the best earlier report that is probably the same problem as this draft.
+
+    It must be the same kind of problem, still open, close by (measured on the exact
+    points on the server; another person's point is never returned), and its photo
+    (or, without photos, its words) must look alike. A photo match outranks a words match.
+    """
+    if issue.category != draft.category or None in (issue.latitude, issue.longitude, draft.latitude, draft.longitude):
+        return current
+    if distance_m(draft.latitude, draft.longitude, issue.latitude, issue.longitude) > same_report_radius_m():
+        return current
+    photo = max(image_scores, default=None)
+    words = max(text_scores, default=None)
+    if photo is not None and photo >= same_photo_threshold():
+        rank, score, match = 1, photo, "photo"
+    elif photo is None and words is not None and words >= same_words_threshold():
+        rank, score, match = 0, words, "words"
+    else:
+        return current
+    if current and (current[1], current[0]) >= (rank, score):
+        return current
+    return score, rank, {"issue_id": issue.id, "category": issue.category, "reported_at": case.created_at, "match": match, "yours": own}

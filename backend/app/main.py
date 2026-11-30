@@ -26,7 +26,7 @@ from .db import session, SessionLocal
 from .domain import route
 from .models import AccountDeletion, ApprovalWorkflow, AuthSession, Case, CitizenFeedback, ConsentRecord, Conversation, ConversationDeletion, ConversationMessage, ConversationTurn, Draft, Escalation, EscalationExport, Event, Evidence, EvidenceAssessment, Issue, IssueLink, LoginAttempt, MemoryRecord, RetiredRefreshToken, Notification, OfficialResponse, OutboxEvent, ProcessingJob, ResolutionAssessment, ResponseEvidence, StoredObject, Task, TaskEvidence, User, UserPreferences, VoiceSession, VoiceTurn
 from .account_deletion import account_status, close_account
-from .issue_links import exact_reader, history_view, issue_view, nearby_candidates, recurrence_view, visible_issue
+from .issue_links import case_for_issue, exact_reader, history_view, issue_view, nearby_candidates, recurrence_view, visible_issue
 from .vision import EVIDENCE_MEDIA_TYPES, MAX_UPLOAD_BYTES, InvalidImage, assess_keyless, image_evidence, sanitize_citizen_evidence, sanitize_image
 from .image_capture import apply_to_draft, read_capture, with_capture
 from .intake import CATEGORIES, SUPPORTED_INTAKE_LANGUAGES, advance, infer_category, infer_location
@@ -185,6 +185,10 @@ class DraftInput(Input):
 
 class Submit(Input):
     draft_id: str
+    # The citizen said this is the same problem as an earlier report they can see.
+    same_as_issue_id: str | None = Field(default=None, min_length=36, max_length=36)
+
+SAME_REPORT_STATEMENT = "The citizen said this is the same problem as an earlier report. The reports were not merged."
 
 class Feedback(Input):
     comment: str = Field(min_length=1, max_length=5000)
@@ -1693,6 +1697,11 @@ def submit(body: Submit, idempotency_key: str = Header(min_length=1, max_length=
     require_map_point(d)
     require_current_routing(d)
     if db.scalar(select(Case.id).where(Case.draft_id == d.id)): raise HTTPException(409, "Draft already submitted")
+    same_as_case = None
+    if body.same_as_issue_id:
+        target = db.get(Issue, body.same_as_issue_id)
+        same_as_case = case_for_issue(body.same_as_issue_id, db) if target else None
+        if not target or not same_as_case or not (target.public_issue or exact_reader(target.id, user, db)): raise HTTPException(404, "Issue not found")
     try:
         issue = Issue(category=d.category, location=d.location, latitude=d.latitude, longitude=d.longitude, location_source=d.location_source, location_uncertainty_m=d.location_uncertainty_m, public_issue=d.public_issue)
         db.add(issue); db.flush()
@@ -1702,6 +1711,12 @@ def submit(body: Submit, idempotency_key: str = Header(min_length=1, max_length=
             db.add(Task(case_id=case.id, **item, status="BLOCKED_BY_DEPENDENCY" if item["depends_on"] else "READY"))
         db.add(Event(case_id=case.id, actor_id=user.id, kind="case.created", detail="Created internally; not sent to an authority."))
         enqueue_notice(db, "case.created", case.id, user.id)
+        if same_as_case:
+            left, right = sorted((issue.id, same_as_case.issue_id))
+            link = IssueLink(left_issue_id=left, right_issue_id=right, confirmed_from_issue_id=issue.id, confirmed_by=user.id, statement=SAME_REPORT_STATEMENT)
+            db.add(link); db.flush()
+            db.add(Event(case_id=case.id, actor_id=user.id, kind="issue.linked", detail="The citizen said this is the same problem as an earlier report. The reports were not merged.", subject_id=link.id))
+            if same_as_case.owner_id != user.id: enqueue_notice(db, "issue.linked", same_as_case.id, same_as_case.owner_id, link_id=link.id)
         db.commit()
     except IntegrityError:
         db.rollback()

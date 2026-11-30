@@ -57,6 +57,27 @@ approval.
   `docs/translation-review.csv` with English, Hindi and Kannada side by side for a native
   speaker.
 
+## Same problem, another photo
+
+On the review screen, once the report has a map pin, the app asks the server for an earlier
+report that is probably the same problem: the same kind, still open, within
+`SAME_REPORT_RADIUS_M` (150 m) and with a photo fingerprint at least
+`SAME_REPORT_PHOTO_SIMILARITY` (0.85) alike, or, when there are no photos, words at least
+`SAME_REPORT_TEXT_SIMILARITY` alike. Sahayak then asks "Has someone reported this already?"
+on screen and aloud. "Yes" sends the complaint with `same_as_issue_id`, which records a
+confirmed link (`issue.linked`) to the earlier report and tells its owner; the reports are
+not merged. "No" sends it on its own.
+
+- Photo fingerprints come from Azure AI Vision (`AZURE_AI_VISION_ENDPOINT`,
+  `AZURE_AI_VISION_API_KEY`). Without them nothing is offered.
+- A person's photo is fingerprinted only with their EXTERNAL_IMAGE_PROCESSING consent; the
+  review screen asks for it in one tap when a photo is attached.
+- Another citizen's report is considered only if it is public, and only through the
+  fingerprint stored when they checked their own report. Their photo, place and distance
+  are never returned; distance is measured on the server.
+- 0.85 is a starting value. Calibrate it with real pairs (same pothole from two angles,
+  two different potholes) before relying on it.
+
 ## Environment safety
 
 `APP_ENV` must be set to exactly `development` for demo login, the inline outbox and other local conveniences. If it is missing or misspelled the API behaves as production: demo login returns 404 and `JWT_SECRET` must be a strong value.

@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query"
-import { Volume2, VolumeX, Building2, Camera, CircleCheck, ClipboardCheck, LoaderCircle, LocateFixed, MapPin, MessageCircle, Send, Trash2, TriangleAlert } from "lucide-react"
+import { Volume2, VolumeX, Building2, Users, Camera, CircleCheck, ClipboardCheck, LoaderCircle, LocateFixed, MapPin, MessageCircle, Send, Trash2, TriangleAlert } from "lucide-react"
 import { useEffect, useRef, useState } from "react"
 import { useTranslation } from "react-i18next"
 import type { TFunction } from "i18next"
@@ -20,7 +20,8 @@ import { currentInterfaceLanguage } from "../../i18n"
 import { ApiError, api, apiBlob } from "../../services/api"
 import { rememberKey } from "../../services/keys"
 import { clearPendingEvidence, loadPendingEvidence, savePendingEvidence } from "../../services/pendingEvidence"
-import { errorKey, humanThread, type ThreadMessage } from "./human"
+import { errorKey, humanThread, relativeTime, type ThreadMessage } from "./human"
+import { sameReportKey } from "./sameReport"
 import { answerToPlace, latestHelperTurn, useVoiceReplies, voiceSession } from "./voiceFirst"
 import { startReport, takeQuickText } from "./start"
 
@@ -354,11 +355,25 @@ function DraftPanel({ draftId, userId, voiceOn = false, onSubmitted }: { draftId
   const [locating, setLocating] = useState(false)
   const [editingCategory, setEditingCategory] = useState(false)
   const [confirming, setConfirming] = useState(false)
-  const [voiceStep, setVoiceStep] = useState<"idle" | "askLocation" | "tapMap" | "askSend" | "declined">("idle")
+  const [voiceStep, setVoiceStep] = useState<"idle" | "askLocation" | "tapMap" | "askSame" | "askSend" | "declined">("idle")
   const [voiceTurn, setVoiceTurn] = useState(0)
   const [voiceRetry, setVoiceRetry] = useState(false)
   const [voiceListen, setVoiceListen] = useState(0)
   const [sending, setSending] = useState(false)
+  // "Has someone reported this already?": the earlier report the citizen said is the same, and which one they answered.
+  const [sameAs, setSameAs] = useState<string | null>(null)
+  const [sameAnswered, setSameAnswered] = useState<string | null>(null)
+  const [photoCheckDeclined, setPhotoCheckDeclined] = useState(false)
+  const { i18n } = useTranslation()
+  const principalId = useAuth((state) => state.principal?.id)
+  const policy = useQuery({ queryKey: ["policy"], queryFn: () => api<Policy>("/api/v1/privacy/policy") })
+  const consents = useQuery({ queryKey: ["consents", principalId], queryFn: () => api<Consent[]>("/api/v1/users/me/consents"), enabled: Boolean(principalId) })
+  const pinned = draft.data
+  const related = useQuery({
+    queryKey: relatedKey(draftId, pinned),
+    enabled: pinned?.latitude != null && pinned?.longitude != null,
+    queryFn: () => api<Related>(`/api/v1/complaint-drafts/${draftId}/related-issues`),
+  })
   // Fields the citizen changed locally since the last save. When the server
   // copy moves on (a photo upload bumps the version) those edits are kept on
   // top of it instead of being silently thrown away.
@@ -380,6 +395,30 @@ function DraftPanel({ draftId, userId, voiceOn = false, onSubmitted }: { draftId
   const missingMapPoint = current.latitude == null || current.longitude == null || !current.location_source
   const locationSources = capabilities.data?.intake.location_sources ?? []
   const agencies = [...new Set((current.routing_preview?.candidates ?? []).map((candidate) => candidate.agency))]
+  const likely = related.data?.likely_same ?? null
+  const sameQuestion = likely ? t(sameReportKey(likely), { when: relativeTime(likely.reported_at, i18n.resolvedLanguage ?? "en"), problem: t(`c_cathint_${likely.category}`, { defaultValue: codeLabel(t, "category", likely.category) }) }) : ""
+  const photoCheckOffered = Boolean(capabilities.data?.semantic_matching?.image.available) && (saved?.evidence_ids.length ?? 0) > 0 && consents.data !== undefined && !latestGranted(consents.data, "EXTERNAL_IMAGE_PROCESSING") && !photoCheckDeclined
+  async function allowPhotoCheck() {
+    if (!policy.data) return
+    await api("/api/v1/users/me/consents", { method: "POST", body: JSON.stringify({ purpose: "EXTERNAL_IMAGE_PROCESSING", granted: true, policy_version: policy.data.version }) }).catch(() => undefined)
+    await queryClient.invalidateQueries({ queryKey: ["consents", principalId] })
+    await queryClient.invalidateQueries({ queryKey: ["related", draftId] })
+  }
+  function answerSame(same: boolean) {
+    if (!likely) return
+    setSameAnswered(likely.issue_id)
+    setSameAs(same ? likely.issue_id : null)
+  }
+  /** After the pin, ask about a likely earlier report before asking to send. */
+  async function askSameOrSend(record: Draft | null) {
+    let match = likely
+    if (record && record.latitude != null) {
+      const result = await api<Related>(`/api/v1/complaint-drafts/${draftId}/related-issues`).catch(() => null)
+      if (result) queryClient.setQueryData(relatedKey(draftId, record), result)
+      match = result?.likely_same ?? null
+    }
+    setVoiceStep(match && sameAnswered !== match.issue_id ? "askSame" : "askSend")
+  }
   function update(patch: Partial<Draft>) {
     for (const key of Object.keys(patch) as (keyof Draft)[]) dirty.current.add(key)
     setForm({ ...current!, ...patch })
@@ -397,21 +436,23 @@ function DraftPanel({ draftId, userId, voiceOn = false, onSubmitted }: { draftId
     placePin({ latitude, longitude, location_source: locationSources.includes("user_selected") ? "user_selected" : current!.location_source ?? "manual", location_uncertainty_m: null })
   }
   /** `onDone` hears whether the pin was placed and saved (used by the voice dialog). */
-  function locate(onDone?: (saved: boolean) => void) {
+  function locate(onDone?: (saved: Draft | null) => void) {
     setError("")
-    if (!navigator.geolocation) { setError(t("c_locationDenied")); onDone?.(false); return }
+    if (!navigator.geolocation) { setError(t("c_locationDenied")); onDone?.(null); return }
     setLocating(true)
     navigator.geolocation.getCurrentPosition((position) => {
       setLocating(false)
       void placePin({ latitude: position.coords.latitude, longitude: position.coords.longitude, location_source: locationSources.includes("gps") ? "gps" : "user_selected", location_uncertainty_m: position.coords.accuracy })
-        .then((record) => onDone?.(Boolean(record)))
-    }, () => { setLocating(false); setError(t("c_locationDenied")); onDone?.(false) }, { enableHighAccuracy: true, timeout: 15000 })
+        .then((record) => onDone?.(record))
+    }, () => { setLocating(false); setError(t("c_locationDenied")); onDone?.(null) }, { enableHighAccuracy: true, timeout: 15000 })
   }
   // Voice dialog on the review screen, after the read-back: pin by voice, then send by voice.
-  const asking = voiceStep === "askLocation" || voiceStep === "askSend"
-  const voiceQuestion = { idle: "", askLocation: t("c_vq_location"), tapMap: t("c_vq_tapMap"), askSend: t("c_vq_send"), declined: t("c_vq_changeOk") }[voiceStep]
+  const asking = voiceStep === "askLocation" || voiceStep === "askSame" || voiceStep === "askSend"
+  const voiceQuestion = { idle: "", askLocation: t("c_vq_location"), tapMap: t("c_vq_tapMap"), askSame: `${sameQuestion} ${t("c_vq_sayYesNo")}`, askSend: t("c_vq_send"), declined: t("c_vq_changeOk") }[voiceStep]
   function afterReadBack() {
-    if (voiceSession.spoken) setVoiceStep(missingMapPoint ? "askLocation" : "askSend")
+    if (!voiceSession.spoken) return
+    if (missingMapPoint) setVoiceStep("askLocation")
+    else void askSameOrSend(saved ?? null)
   }
   function voiceAnswer(text: string) {
     const reply = answerToPlace(text)
@@ -420,7 +461,10 @@ function DraftPanel({ draftId, userId, voiceOn = false, onSubmitted }: { draftId
     if (voiceStep === "askLocation") {
       if (reply.kind === "no") { setVoiceStep("tapMap"); return }
       setVoiceStep("idle")
-      locate((saved) => { if (saved) setVoiceStep("askSend") })
+      locate((record) => { if (record) void askSameOrSend(record) })
+    } else if (voiceStep === "askSame") {
+      answerSame(reply.kind === "yes")
+      setVoiceStep("askSend")
     } else if (voiceStep === "askSend") {
       if (reply.kind === "no") { setVoiceStep("declined"); return }
       // A spoken yes after hearing the full read-back is the citizen's explicit approval.
@@ -461,7 +505,7 @@ function DraftPanel({ draftId, userId, voiceOn = false, onSubmitted }: { draftId
         queryClient.setQueryData(["draft", draftId], confirmed)
       }
       const key = rememberKey(sessionStorage, `case:${confirmed.id}:${confirmed.version}`)
-      const created = await api<{ id: string }>("/api/v1/cases", { method: "POST", headers: { "Idempotency-Key": key }, body: JSON.stringify({ draft_id: confirmed.id }) })
+      const created = await api<{ id: string }>("/api/v1/cases", { method: "POST", headers: { "Idempotency-Key": key }, body: JSON.stringify({ draft_id: confirmed.id, same_as_issue_id: sameAs ?? undefined }) })
       await queryClient.invalidateQueries({ queryKey: ["cases-overview"] })
       onSubmitted(created.id)
     } catch (caught) {
@@ -561,6 +605,42 @@ function DraftPanel({ draftId, userId, voiceOn = false, onSubmitted }: { draftId
 
       <PhotoSection draftId={draftId} evidenceIds={current.evidence_ids} description={current.description} onChanged={() => void queryClient.invalidateQueries({ queryKey: ["draft", draftId] })} />
 
+      {photoCheckOffered ? (
+        <section className="grid gap-3 rounded-civic-lg bg-secondary p-4" aria-labelledby="photo-check-title">
+          <h3 id="photo-check-title" className="type-card text-plum">{t("c_same_checkTitle")}</h3>
+          <p className="text-sm leading-relaxed text-muted">{t("c_same_checkBody")}</p>
+          <div className="flex flex-wrap gap-2">
+            <button type="button" disabled={!policy.data} onClick={() => void allowPhotoCheck()} className="inline-flex min-h-12 items-center justify-center gap-2 rounded-full bg-plum px-5 font-semibold text-white">{t("c_same_checkYes")}</button>
+            <button type="button" onClick={() => setPhotoCheckDeclined(true)} className="inline-flex min-h-12 items-center justify-center rounded-full border border-line px-5 font-semibold text-ink">{t("c_same_checkNo")}</button>
+          </div>
+        </section>
+      ) : null}
+
+      {likely && voiceStep !== "askSame" && !(sameAnswered === likely.issue_id && !sameAs) ? (
+        <section className="grid gap-3 rounded-civic-lg border-2 border-ember/40 bg-peach/50 p-4" aria-labelledby="same-title">
+          <div className="flex items-start gap-3">
+            <Users className="mt-0.5 size-6 shrink-0 text-ember" aria-hidden="true" />
+            <h3 id="same-title" className="type-card text-plum">{t("c_same_title")}</h3>
+          </div>
+          {sameAs === likely.issue_id ? (
+            <>
+              <p className="flex items-start gap-2 font-semibold text-forest"><CircleCheck className="mt-0.5 size-5 shrink-0" aria-hidden="true" />{t("c_same_joined")}</p>
+              <button type="button" onClick={() => { setSameAs(null); setSameAnswered(null) }} className="min-h-10 w-fit rounded-full px-3 text-sm font-semibold text-ember hover:bg-peach">{t("c_same_undo")}</button>
+            </>
+          ) : (
+            <>
+              <SpeakOnce text={sameQuestion} turnKey={`same:${likely.issue_id}`} enabled={voiceOn && !voiceSession.spoken} />
+              <p className="text-[1.0625rem] leading-relaxed text-ink">{sameQuestion}</p>
+              <div><ListenButton id="same-question" text={sameQuestion} /></div>
+              <div className="flex flex-wrap gap-2">
+                <button type="button" onClick={() => answerSame(true)} className="inline-flex min-h-12 flex-1 items-center justify-center rounded-full bg-ember px-5 font-semibold text-white">{t("c_same_yes")}</button>
+                <button type="button" onClick={() => answerSame(false)} className="inline-flex min-h-12 flex-1 items-center justify-center rounded-full border border-line bg-surface px-5 font-semibold text-ink">{t("c_same_no")}</button>
+              </div>
+            </>
+          )}
+        </section>
+      ) : null}
+
       {agencies.length > 0 ? (
         <div className="grid gap-2 rounded-civic-lg bg-secondary p-4">
           <span className="type-label">{t("c_whoActs")}</span>
@@ -585,7 +665,19 @@ function DraftPanel({ draftId, userId, voiceOn = false, onSubmitted }: { draftId
       <Notice>{error}</Notice>
 
       <div className="sticky bottom-20 z-10 grid gap-3 rounded-civic-lg border border-line bg-surface/95 p-3 shadow-civic-md backdrop-blur md:bottom-4">
-        {confirming ? (
+        {confirming && likely && sameAnswered !== likely.issue_id ? (
+          // Asked before sending, so nobody sends past the question without seeing it.
+          <>
+            <div>
+              <p className="type-card text-plum">{t("c_same_title")}</p>
+              <p className="text-sm text-muted">{sameQuestion}</p>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <button type="button" onClick={() => answerSame(true)} className="inline-flex min-h-12 flex-1 items-center justify-center rounded-full bg-ember px-5 font-semibold text-white">{t("c_same_yes")}</button>
+              <button type="button" onClick={() => answerSame(false)} className="inline-flex min-h-12 flex-1 items-center justify-center rounded-full border border-line px-5 font-semibold text-ink">{t("c_same_no")}</button>
+            </div>
+          </>
+        ) : confirming ? (
           <>
             <div>
               <p className="type-card text-plum">{t("c_confirmTitle")}</p>
@@ -896,3 +988,8 @@ export function AssessmentView({ assessment }: { assessment: Assessment }) {
   )
 }
 
+
+/** One cache entry per pin and photo set, shared by the review card and "Nearby reports". */
+function relatedKey(draftId: string, draft: Pick<Draft, "latitude" | "longitude" | "evidence_ids"> | null | undefined) {
+  return ["related", draftId, draft?.latitude, draft?.longitude, (draft?.evidence_ids ?? []).join(",")]
+}

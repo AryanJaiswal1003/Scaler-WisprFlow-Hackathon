@@ -1,8 +1,8 @@
-import { expect, test, type Page } from "@playwright/test"
+import { expect, test } from "@playwright/test"
 import { mkdirSync } from "node:fs"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
-import { serverVoices } from "./voice-helpers"
+import { listens, scriptedVoice, serverVoices, spoken, voiceDiagnostics } from "./voice-helpers"
 
 // Voice-first journeys against the real API. Browser speech recognition and
 // speech synthesis are replaced by a scripted microphone and a recording
@@ -14,63 +14,7 @@ const here = path.dirname(fileURLToPath(import.meta.url))
 const shots = path.resolve(here, "../../../artifacts/frontend/redesign")
 mkdirSync(shots, { recursive: true })
 
-type VoiceOptions = { utterances?: string[]; voices?: string[]; recognitionError?: string; language?: "en" | "hi" | "kn" }
-
-async function scriptedVoice(page: Page, { utterances = [], voices = ["en-IN", "hi-IN", "kn-IN"], recognitionError, language = "en" }: VoiceOptions) {
-  await page.addInitScript(({ script, voiceLangs, failWith, interfaceLanguage }) => {
-    const scope = window as unknown as Record<string, unknown>
-    scope.__voiceScript = [...script]
-    scope.__spoken = []
-    scope.__listens = 0
-    class ScriptedRecognition {
-      lang = ""
-      continuous = false
-      interimResults = false
-      onresult: ((event: unknown) => void) | null = null
-      onerror: ((event: unknown) => void) | null = null
-      onend: (() => void) | null = null
-      private stopped = false
-      start() {
-        scope.__listens = (scope.__listens as number) + 1
-        if (failWith) {
-          setTimeout(() => { this.onerror?.({ error: failWith }); this.stop() }, 50)
-          return
-        }
-        const text = (scope.__voiceScript as string[]).shift()
-        setTimeout(() => {
-          if (!text || this.stopped) return
-          const result = Object.assign([{ transcript: text }], { isFinal: true })
-          this.onresult?.({ resultIndex: 0, results: [result] })
-        }, 300)
-      }
-      stop() {
-        if (this.stopped) return
-        this.stopped = true
-        setTimeout(() => this.onend?.(), 50)
-      }
-      abort() { this.stop() }
-    }
-    scope.SpeechRecognition = ScriptedRecognition
-    scope.webkitSpeechRecognition = ScriptedRecognition
-    Object.defineProperty(window, "speechSynthesis", {
-      configurable: true,
-      value: {
-        speak(utterance: SpeechSynthesisUtterance) {
-          (scope.__spoken as string[]).push(utterance.text)
-          setTimeout(() => utterance.onend?.(new Event("end") as SpeechSynthesisEvent), 30)
-        },
-        cancel() {},
-        getVoices() { return voiceLangs.map((lang) => ({ name: `Test ${lang}`, lang, localService: true, default: false, voiceURI: lang })) },
-        addEventListener() {},
-      },
-    })
-    localStorage.setItem("nagarsuno.interface", interfaceLanguage)
-    sessionStorage.setItem("nagarsuno.interface", interfaceLanguage)
-  }, { script: utterances, voiceLangs: voices, failWith: recognitionError ?? null, interfaceLanguage: language })
-}
-
-const spoken = (page: Page) => page.evaluate(() => (window as unknown as { __spoken: string[] }).__spoken)
-const listens = (page: Page) => page.evaluate(() => (window as unknown as { __listens: number }).__listens)
+test.afterEach(async ({ page }, testInfo) => voiceDiagnostics(page, testInfo))
 
 test("a citizen reports and sends a complaint by voice alone", async ({ page }) => {
   test.setTimeout(120_000)

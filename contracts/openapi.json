@@ -1603,6 +1603,19 @@
           "draft_id": {
             "title": "Draft Id",
             "type": "string"
+          },
+          "same_as_issue_id": {
+            "anyOf": [
+              {
+                "maxLength": 36,
+                "minLength": 36,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Same As Issue Id"
           }
         },
         "required": [
