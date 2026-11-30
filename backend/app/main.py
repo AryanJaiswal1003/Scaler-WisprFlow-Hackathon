@@ -314,6 +314,7 @@ class MapPointInput(Input):
 
 class DemoLogin(Input):
     persona: Literal["citizen", "officer"]
+    group_id: str | None = Field(default=None, min_length=8, max_length=64)
 STREAM_DURATION_SECONDS = 60
 STREAM_POLL_SECONDS = 2
 
@@ -380,6 +381,10 @@ def readable_case(case_id: str, user: User, db: Session) -> Case:
     if case and case.owner_id == user.id: return case
     if case and user.role == "admin": return case
     if case and user.role == "officer" and db.scalar(select(Task.id).where(Task.case_id == case_id, Task.assigned_to == user.id).limit(1)): return case
+    if case and user.role == "officer" and user.is_demo and user.demo_group_id:
+        owner = db.get(User, case.owner_id)
+        if owner and owner.is_demo and owner.demo_group_id == user.demo_group_id:
+            return case
     raise HTTPException(404, "Case not found")
 
 def own_case(case_id: str, user: User, db: Session, lock: bool = False) -> Case:
@@ -395,8 +400,19 @@ def officer(user: User):
 def assigned_task(task_id: str, user: User, db: Session) -> Task:
     officer(user)
     task = db.get(Task, task_id)
-    if not task or (user.role != "admin" and task.assigned_to != user.id):
+    if not task:
         raise HTTPException(404, "Task not found")
+    if user.role == "admin":
+        return task
+    if task.assigned_to == user.id:
+        return task
+    # Demo officers may act on unassigned tasks from the same demo group.
+    if user.role == "officer" and user.is_demo and user.demo_group_id and task.assigned_to is None:
+        case = db.get(Case, task.case_id)
+        owner = db.get(User, case.owner_id) if case else None
+        if case and owner and owner.is_demo and owner.demo_group_id == user.demo_group_id:
+            return task
+    raise HTTPException(404, "Task not found")
     return task
 
 def assigned_case(case_id: str, user: User, db: Session, lock: bool = False) -> Case:
@@ -405,8 +421,28 @@ def assigned_case(case_id: str, user: User, db: Session, lock: bool = False) -> 
     if lock: statement = statement.with_for_update()
     case = db.scalar(statement)
     assigned = db.scalar(select(Task.id).where(Task.case_id == case_id, Task.assigned_to == user.id).limit(1))
-    if not case or (user.role != "admin" and not assigned): raise HTTPException(404, "Case not found")
+    if not case or (user.role != "admin" and not assigned):
+        if user.role == "officer" and user.is_demo and user.demo_group_id:
+            owner = db.get(User, case.owner_id) if case else None
+            if owner and owner.is_demo and owner.demo_group_id == user.demo_group_id:
+                return case
+        raise HTTPException(404, "Case not found")
     return case
+
+def claim_demo_task(task: Task, user: User, db: Session) -> bool:
+    """Allow demo officers to pick up unassigned tasks within their demo group."""
+    if user.role != "officer" or not user.is_demo or not user.demo_group_id:
+        return False
+    if task.assigned_to is not None and task.assigned_to != user.id:
+        return False
+    case = db.get(Case, task.case_id)
+    owner = db.get(User, case.owner_id) if case else None
+    if not case or not owner or not owner.is_demo or owner.demo_group_id != user.demo_group_id:
+        return False
+    if task.assigned_to is None:
+        task.assigned_to = user.id
+        db.add(Event(case_id=task.case_id, actor_id=user.id, kind="task.claimed", detail="A demo officer claimed an unassigned demo task.", subject_id=task.id))
+    return True
 
 def draft_owned(draft_id: str, user: User, db: Session, lock: bool = False) -> Draft:
     statement = select(Draft).where(Draft.id == draft_id)
@@ -642,10 +678,13 @@ def demo_login(body: DemoLogin, db: Session = Depends(session)):
     if not demo_login_enabled(): raise HTTPException(404, "Not found")
     # Always mint a fresh isolated demo identity so multiple evaluators cannot
     # see each other's test records through a shared demo account.
+    group_id = (body.group_id or "").strip() or secrets.token_hex(16)
     user = User(
         email=f"demo-{body.persona}-{secrets.token_hex(10)}@nagarsuno.local",
         role=body.persona,
         password_hash=hasher.hash(secrets.token_urlsafe(32)),
+        is_demo=True,
+        demo_group_id=group_id,
     )
     db.add(user)
     db.flush()
@@ -2100,7 +2139,8 @@ def upload_task_evidence(task_id: str, description: str = Form(min_length=1, max
     task = assigned_task(task_id, user, db)
     case = assigned_case(task.case_id, user, db, lock=True)
     db.refresh(task)
-    if user.role != "admin" and task.assigned_to != user.id: raise HTTPException(404, "Task not found")
+    if user.role != "admin" and task.assigned_to != user.id and not claim_demo_task(task, user, db):
+        raise HTTPException(404, "Task not found")
     if case.lifecycle_status in {"CLOSED", "CANCELLED"}: raise HTTPException(409, "Case is closed")
     if object_id:
         try: activate_object(db, object_id, user.id)
@@ -2153,6 +2193,10 @@ def visible_task(task_id: str, user: User, db: Session) -> Task:
     if user.role == "admin" or task.assigned_to == user.id: return task
     case = db.get(Case, task.case_id)
     if case and case.owner_id == user.id: return task
+    if user.role == "officer" and user.is_demo and user.demo_group_id and task.assigned_to is None and case:
+        owner = db.get(User, case.owner_id)
+        if owner and owner.is_demo and owner.demo_group_id == user.demo_group_id:
+            return task
     raise HTTPException(404, "Task not found")
 
 def task_view(task: Task) -> dict:
@@ -2169,7 +2213,21 @@ def officer_cases(user: User = Depends(identity), db: Session = Depends(session)
         rows = db.scalars(select(Case).order_by(Case.created_at.desc()).limit(100)).all()
     else:
         assigned = select(Task.case_id).where(Task.assigned_to == user.id)
-        rows = db.scalars(select(Case).where(Case.id.in_(assigned)).order_by(Case.created_at.desc()).limit(100)).all()
+        if user.is_demo and user.demo_group_id:
+            demo_unassigned = (
+                select(Task.case_id)
+                .join(Case, Case.id == Task.case_id)
+                .join(User, User.id == Case.owner_id)
+                .where(Task.assigned_to.is_(None), User.is_demo.is_(True), User.demo_group_id == user.demo_group_id)
+            )
+            rows = db.scalars(
+                select(Case)
+                .where(Case.id.in_(assigned.union(demo_unassigned)))
+                .order_by(Case.created_at.desc())
+                .limit(100)
+            ).all()
+        else:
+            rows = db.scalars(select(Case).where(Case.id.in_(assigned)).order_by(Case.created_at.desc()).limit(100)).all()
     return [{"id": row.id, "status": row.status, "lifecycle": row.lifecycle_status, "external_submission": False} for row in rows]
 
 @app.get("/api/v1/officer/tasks")
@@ -2177,7 +2235,19 @@ def officer_tasks(user: User = Depends(identity), db: Session = Depends(session)
     officer(user)
     # Open work first, newest complaints first, stable within a case (BE-13).
     query = select(Task).join(Case, Case.id == Task.case_id).order_by(Task.status.in_(OPEN_TASK_EXCLUDED), Case.created_at.desc(), Task.case_id, Task.key)
-    if user.role != "admin": query = query.where(Task.assigned_to == user.id)
+    if user.role != "admin":
+        if user.is_demo and user.demo_group_id:
+            query = (
+                query.join(User, User.id == Case.owner_id)
+                .where(
+                    or_(
+                        Task.assigned_to == user.id,
+                        (Task.assigned_to.is_(None)) & (User.is_demo.is_(True)) & (User.demo_group_id == user.demo_group_id),
+                    )
+                )
+            )
+        else:
+            query = query.where(Task.assigned_to == user.id)
     return [{"id": t.id, "case_id": t.case_id, "agency": t.agency, "action": t.action, "status": t.status} for t in db.scalars(query.limit(100))]
 
 @app.post("/api/v1/tasks/{task_id}/assign")
@@ -2211,7 +2281,8 @@ def acknowledge_task(task_id: str, idempotency_key: str | None = Header(default=
     task = assigned_task(task_id, user, db)
     case = assigned_case(task.case_id, user, db, lock=True)
     db.refresh(task)
-    if user.role != "admin" and task.assigned_to != user.id: raise HTTPException(404, "Task not found")
+    if user.role != "admin" and task.assigned_to != user.id and not claim_demo_task(task, user, db):
+        raise HTTPException(404, "Task not found")
     request_hash = digest(json.dumps({"task_id": task.id}, sort_keys=True, separators=(",", ":")))
     replay = stored_operation(db, case.id, user.id, "task.acknowledge", idempotency_key, request_hash)
     if replay is not None: return replay
@@ -2228,7 +2299,8 @@ def task_action(task_id: str, body: ActionInput, idempotency_key: str | None = H
     task = assigned_task(task_id, user, db)
     case = assigned_case(task.case_id, user, db, lock=True)
     db.refresh(task)
-    if user.role != "admin" and task.assigned_to != user.id: raise HTTPException(404, "Task not found")
+    if user.role != "admin" and task.assigned_to != user.id and not claim_demo_task(task, user, db):
+        raise HTTPException(404, "Task not found")
     request_hash = digest(json.dumps({"task_id": task.id, "action": body.action, "complete": body.complete}, sort_keys=True, separators=(",", ":")))
     replay = stored_operation(db, case.id, user.id, "task.action", idempotency_key, request_hash)
     if replay is not None: return replay
@@ -2257,7 +2329,8 @@ def complete_task(task_id: str, body: TaskCompletion, idempotency_key: str | Non
     task = assigned_task(task_id, user, db)
     case = assigned_case(task.case_id, user, db, lock=True)
     db.refresh(task)
-    if user.role != "admin" and task.assigned_to != user.id: raise HTTPException(404, "Task not found")
+    if user.role != "admin" and task.assigned_to != user.id and not claim_demo_task(task, user, db):
+        raise HTTPException(404, "Task not found")
     note = body.note.strip()
     if not note: raise HTTPException(422, "Note cannot be blank")
     request_hash = digest(json.dumps({"task_id": task.id, "note": note}, ensure_ascii=False, sort_keys=True, separators=(",", ":")))
@@ -2286,7 +2359,8 @@ def correct_task_agency(task_id: str, body: AgencyCorrection, idempotency_key: s
     task = assigned_task(task_id, user, db)
     case = assigned_case(task.case_id, user, db, lock=True)
     db.refresh(task)
-    if user.role != "admin" and task.assigned_to != user.id: raise HTTPException(404, "Task not found")
+    if user.role != "admin" and task.assigned_to != user.id and not claim_demo_task(task, user, db):
+        raise HTTPException(404, "Task not found")
     agency = body.agency.strip()
     reason = body.reason.strip()
     if not agency or not reason: raise HTTPException(422, "Agency and reason are required")
@@ -2316,7 +2390,8 @@ def reopen_task(task_id: str, body: ReasonInput, idempotency_key: str | None = H
     task = assigned_task(task_id, user, db)
     case = assigned_case(task.case_id, user, db, lock=True)
     db.refresh(task)
-    if user.role != "admin" and task.assigned_to != user.id: raise HTTPException(404, "Task not found")
+    if user.role != "admin" and task.assigned_to != user.id and not claim_demo_task(task, user, db):
+        raise HTTPException(404, "Task not found")
     if not body.reason.strip(): raise HTTPException(422, "Reason cannot be blank")
     request_hash = digest(json.dumps({"task_id": task.id, "reason": body.reason}, ensure_ascii=False, sort_keys=True, separators=(",", ":")))
     replay = stored_operation(db, case.id, user.id, "task.reopen", idempotency_key, request_hash)

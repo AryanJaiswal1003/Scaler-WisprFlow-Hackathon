@@ -17,6 +17,16 @@ function useCapabilities() {
   return useQuery({ queryKey: ["capabilities"], queryFn: () => api<Capabilities>("/api/v1/system/capabilities") })
 }
 
+const DEMO_GROUP_KEY = "nagarsuno.demo_group_id"
+
+function demoGroupId(): string {
+  const stored = localStorage.getItem(DEMO_GROUP_KEY)
+  if (stored && stored.length >= 8 && stored.length <= 64) return stored
+  const created = crypto.randomUUID()
+  localStorage.setItem(DEMO_GROUP_KEY, created)
+  return created
+}
+
 export function Landing() {
   const { t, i18n } = useTranslation()
   const capabilities = useCapabilities()
@@ -31,7 +41,7 @@ export function Landing() {
   const imageAccept = (capabilities.data?.evidence.media_types ?? []).filter((type) => type.startsWith("image/")).join(",")
 
   async function signIn(persona: "citizen" | "officer"): Promise<Principal> {
-    adoptSession(await api<SessionResponse>("/api/v1/auth/demo", { method: "POST", body: JSON.stringify({ persona }) }))
+    adoptSession(await api<SessionResponse>("/api/v1/auth/demo", { method: "POST", body: JSON.stringify({ persona, group_id: demoGroupId() }) }))
     const me = await api<Principal>("/api/v1/users/me")
     setPrincipal(me)
     return me

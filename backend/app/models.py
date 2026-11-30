@@ -39,6 +39,8 @@ class User(Base):
     email: Mapped[str] = mapped_column(String(255), unique=True, index=True)
     password_hash: Mapped[str] = mapped_column(String(255))
     role: Mapped[str] = mapped_column(String(20), default="citizen")
+    is_demo: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    demo_group_id: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
     token_version: Mapped[int] = mapped_column(Integer, default=0)
     closed_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
 

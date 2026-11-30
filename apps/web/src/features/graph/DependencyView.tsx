@@ -25,11 +25,11 @@ export function DependencyView({ tasks, reasons = [] }: { tasks: RoutingTask[]; 
         <h2 className="serif text-3xl text-navy">{t("dependencies")}</h2>
         <p className="max-w-2xl text-muted">{t("listNote")}</p>
       </header>
-      <ol className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+      <ol className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
         {tasks.map((task) => (
           <li key={task.key} className="grid gap-3 rounded-[26px] bg-[#f6f7f9] px-4 py-4">
-            <div className="flex items-start justify-between gap-3">
-              <p className="serif text-xl">{task.action}</p>
+            <div className="flex min-w-0 items-start justify-between gap-3">
+              <p className="min-w-0 flex-1 break-words font-serif text-xl">{task.action}</p>
               {task.status ? <StatusLine code={task.status} /> : null}
             </div>
             {task.agency ? <p className="text-sm text-muted">{task.agency}</p> : null}
