@@ -49,8 +49,8 @@ Notes:
 
 ```mermaid
 flowchart LR
-  U[Browser] -->|http://localhost:3000| WEB[Nginx (web)]
-  WEB -->|/api/*| API[FastAPI (api)]
+  U[Browser] -->|"http://localhost:3000"| WEB[Nginx (web)]
+  WEB -->|"/api/*"| API[FastAPI (api)]
   API --> PG[(Postgres + PostGIS)]
   API --> R[Redis]
   W[Celery worker+beat] --> PG
