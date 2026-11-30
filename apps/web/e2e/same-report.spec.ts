@@ -197,9 +197,12 @@ test("a photo without consent offers the check in one tap, asking for both conse
   })
   const granted: string[] = []
   await page.route("**/api/v1/users/me/consents", async (route) => {
-    if (route.request().method() === "POST") granted.push(route.request().postDataJSON().purpose)
-    const response = await route.fetch()
-    await route.fulfill({ response })
+    try {
+      if (route.request().method() === "POST") granted.push(route.request().postDataJSON().purpose)
+      await route.continue()
+    } catch {
+      // The browser may be closing while a late request is still in-flight; ignore teardown races.
+    }
   })
   await page.goto("/")
   await page.getByRole("textbox", { name: "Report an issue" }).fill(`Pothole near the MG Road bus stop, deep and wide ${Date.now()}`)
@@ -221,6 +224,11 @@ test("a photo without consent offers the check in one tap, asking for both conse
   await expect(offer).toBeVisible({ timeout: 20_000 })
   await expect(offer.getByText(/Your photo and what you wrote are sent to Microsoft Azure/)).toBeVisible()
   const before = granted.length  // starting the report already recorded conversation storage
+  const posted = Promise.all([
+    page.waitForResponse((response) => response.url().includes("/api/v1/users/me/consents") && response.request().method() === "POST"),
+    page.waitForResponse((response) => response.url().includes("/api/v1/users/me/consents") && response.request().method() === "POST"),
+  ])
   await offer.getByRole("button", { name: "Yes, check" }).click()
+  await posted
   await expect.poll(() => granted.slice(before).sort()).toEqual(["EXTERNAL_IMAGE_PROCESSING", "EXTERNAL_LANGUAGE_MODEL_PROCESSING"])
 })

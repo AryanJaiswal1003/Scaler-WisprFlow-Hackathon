@@ -354,6 +354,7 @@ function DraftPanel({ draftId, userId, voiceOn = false, onSubmitted }: { draftId
   const draft = useQuery({ queryKey: ["draft", draftId], queryFn: () => api<Draft>(`/api/v1/complaint-drafts/${draftId}`) })
   const capabilities = useQuery({ queryKey: ["capabilities"], queryFn: () => api<Capabilities>("/api/v1/system/capabilities") })
   const [form, setForm] = useState<Draft | null>(null)
+  const formRef = useRef<Draft | null>(null)
   const [error, setError] = useState("")
   const [locating, setLocating] = useState(false)
   const [editingCategory, setEditingCategory] = useState(false)
@@ -388,10 +389,13 @@ function DraftPanel({ draftId, userId, voiceOn = false, onSubmitted }: { draftId
       if (!previous || dirty.current.size === 0) return fresh
       const kept: Partial<Draft> = {}
       for (const key of dirty.current) (kept as Record<string, unknown>)[key] = previous[key]
-      return { ...fresh, ...kept }
+      const next = { ...fresh, ...kept }
+      formRef.current = next
+      return next
     })
   }, [draft.data, form?.version])
   const current = form ?? draft.data
+  formRef.current = current ?? null
   const saved = draft.data
   const unsaved = Boolean(saved && form && (form.category !== saved.category || form.description !== saved.description || form.location !== saved.location || form.latitude !== saved.latitude || form.longitude !== saved.longitude || form.location_source !== saved.location_source || form.location_uncertainty_m !== saved.location_uncertainty_m || form.public_issue !== saved.public_issue))
   if (!current) return <LoadingLine />
@@ -429,13 +433,16 @@ function DraftPanel({ draftId, userId, voiceOn = false, onSubmitted }: { draftId
   }
   function update(patch: Partial<Draft>) {
     for (const key of Object.keys(patch) as (keyof Draft)[]) dirty.current.add(key)
-    setForm({ ...current!, ...patch })
+    const next = { ...current!, ...patch }
+    formRef.current = next
+    setForm(next)
     setConfirming(false)
   }
   /** A map pin is saved at once: people should never lose where the problem is. */
   function placePin(patch: Pick<Draft, "latitude" | "longitude" | "location_source" | "location_uncertainty_m">) {
     const next = { ...current!, ...patch }
     for (const key of Object.keys(patch) as (keyof Draft)[]) dirty.current.add(key)
+    formRef.current = next
     setForm(next)
     setConfirming(false)
     return save(next)
@@ -481,15 +488,29 @@ function DraftPanel({ draftId, userId, voiceOn = false, onSubmitted }: { draftId
       void approveAndSend()
     }
   }
+  function changed(next: Draft, baseline: Draft) {
+    return (
+      next.category !== baseline.category
+      || next.description !== baseline.description
+      || next.location !== baseline.location
+      || next.latitude !== baseline.latitude
+      || next.longitude !== baseline.longitude
+      || next.location_source !== baseline.location_source
+      || next.location_uncertainty_m !== baseline.location_uncertainty_m
+      || next.public_issue !== baseline.public_issue
+    )
+  }
   async function save(next: Draft | null = form): Promise<Draft | null> {
-    if (!next) return saved ?? null
-    if (next === form && !unsaved) return saved ?? null
+    const desired = next ?? formRef.current ?? form ?? current ?? null
+    if (!desired) return saved ?? null
+    if (saved && !changed(desired, saved)) return saved ?? null
     setError("")
     try {
-      await api(`/api/v1/complaint-drafts/${draftId}`, { method: "PATCH", body: JSON.stringify({ category: next.category, description: next.description, location: next.location, latitude: next.latitude, longitude: next.longitude, location_source: next.location_source, location_uncertainty_m: next.location_uncertainty_m, public_issue: next.public_issue }) })
+      await api(`/api/v1/complaint-drafts/${draftId}`, { method: "PATCH", body: JSON.stringify({ category: desired.category, description: desired.description, location: desired.location, latitude: desired.latitude, longitude: desired.longitude, location_source: desired.location_source, location_uncertainty_m: desired.location_uncertainty_m, public_issue: desired.public_issue }) })
       const fresh = await api<Draft>(`/api/v1/complaint-drafts/${draftId}`)
       dirty.current.clear()
       queryClient.setQueryData(["draft", draftId], fresh)
+      formRef.current = fresh
       setForm(fresh)
       return fresh
     } catch (caught) {
@@ -717,6 +738,14 @@ function AdvancedDraft({ draft, saved, update, userId }: { draft: Draft; saved?:
   const { t } = useTranslation()
   const capabilities = useQuery({ queryKey: ["capabilities"], queryFn: () => api<Capabilities>("/api/v1/system/capabilities") })
   const [typed, setTyped] = useState<{ latitude?: string; longitude?: string }>({})
+  useEffect(() => {
+    setTyped((previous) => {
+      const next = { ...previous }
+      if (next.latitude != null && draft.latitude != null && next.latitude === String(draft.latitude)) delete next.latitude
+      if (next.longitude != null && draft.longitude != null && next.longitude === String(draft.longitude)) delete next.longitude
+      return next
+    })
+  }, [draft.latitude, draft.longitude])
   void userId
   function coordinate(field: "latitude" | "longitude", text: string) {
     setTyped((value) => ({ ...value, [field]: text }))

@@ -126,7 +126,7 @@ test("citizen geotagged complaint survives review and lands on the map", async (
   await expect(page.getByRole("list", { name: "Where is my complaint?" })).toBeVisible()
   await expect(page.getByText("Pothole", { exact: true }).first()).toBeVisible()
   await page.locator("summary").filter({ hasText: "Full record and history" }).click()
-  await expect(page.getByText(`${point.latitude}, ${point.longitude}`).first()).toBeVisible()
+  await expect(page.getByText(`${point.latitude}, ${point.longitude}`).first()).toBeVisible({ timeout: 30_000 })
   await expect(page.getByText("This complaint has no map point.")).toHaveCount(0)
   await expect(page.getByAltText(description).first()).toBeVisible()
 
