@@ -40,9 +40,9 @@ approval.
   recognition in en-IN, hi-IN or kn-IN. In Chrome that sends audio to Google, and the UI
   says so. Brave and some privacy browsers have no working speech service; the app detects
   the failure and asks people to use Chrome or type.
-- Wispr Flow: put `WISPR_FLOW_API_KEY=fl-...` in `backend/.env` (git-ignored; the API does
-  not read it by itself, so start uvicorn after `set -a; source .env; set +a`). If Deepgram is
-  also set, add `VOICE_TRANSCRIPTION_PROVIDER=wispr_flow`. Each recording is sent with the
+- Wispr Flow: add `WISPR_FLOW_API_KEY=fl-...` to the encrypted secrets file (see Secrets
+  below) and restart with `scripts/run-api.sh`. If Deepgram is also set, add
+  `VOICE_TRANSCRIPTION_PROVIDER=wispr_flow`. Each recording is sent with the
   report's language (`["hi", "en"]` for Hindi, `["kn", "en"]` for Kannada, `["en"]` for
   English); `WISPR_FLOW_LANGUAGES` applies only when no language is known. Wispr Flow accepts
   only 16 kHz WAV, so the browser converts its WebM/MP4 recording before upload, and the API
@@ -77,6 +77,23 @@ not merged. "No" sends it on its own.
   are never returned; distance is measured on the server.
 - 0.85 is a starting value. Calibrate it with real pairs (same pothole from two angles,
   two different potholes) before relying on it.
+
+## Secrets
+
+API keys live in `config/secrets.dev.sops.env`, encrypted with
+[SOPS](https://github.com/getsops/sops) and age. The encrypted file is committed; plain keys
+never are.
+
+- Start the API with `scripts/run-api.sh`. It decrypts the file into the API process's
+  environment only (`sops exec-env`); nothing decrypted is written to disk.
+- Add or change a key: `sops config/secrets.dev.sops.env` opens it decrypted in your editor and
+  encrypts it again on save. Use the names from `.env.example`.
+- Decrypting needs the age private key in `~/.config/sops/age/keys.txt`. To let a teammate or CI
+  decrypt, add their age public key to `.sops.yaml` and run
+  `sops updatekeys config/secrets.dev.sops.env`.
+- Currently stored: the Azure AI Foundry chat model (`FOUNDRY_CHAT_ENDPOINT`,
+  `FOUNDRY_CHAT_API_KEY`, `FOUNDRY_CHAT_MODEL`, DeepSeek-V4-Pro). It accepts text only; a
+  request with an image returns 400 "Model only supports text input".
 
 ## Environment safety
 

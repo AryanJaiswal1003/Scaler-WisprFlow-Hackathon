@@ -1,0 +1,7 @@
+# SOPS encrypts the secrets files under config/ with age. To let a teammate or CI
+# decrypt, add their age public key (age1...) to the list and run:
+#   sops updatekeys config/secrets.dev.sops.env
+creation_rules:
+  - path_regex: config/secrets\..*\.sops\.env$
+    age: >-
+      age19hjgjhmjfdnuar642zh8ex82j9djklaxr9svfqymdazu9dqeufuqgkqjv8

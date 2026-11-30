@@ -25,3 +25,7 @@ Thumbs.db
 .cache/
 apps/web/.vite/
 *.tsbuildinfo
+
+# Secrets: only the SOPS-encrypted files are committed
+*.dec.env
+*.decrypted.*
