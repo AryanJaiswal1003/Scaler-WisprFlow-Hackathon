@@ -89,8 +89,11 @@ test("citizen geotagged complaint survives review and lands on the map", async (
   await expect(review.getByLabel("How the point was chosen")).toHaveValue("user_selected")
   await review.getByLabel("Latitude").fill(String(point.latitude))
   await review.getByLabel("Longitude").fill(String(point.longitude))
+  await expect(review.getByLabel("Latitude")).toHaveValue(String(point.latitude))
+  await expect(review.getByLabel("Longitude")).toHaveValue(String(point.longitude))
   await expect(review.getByLabel("How the point was chosen")).toHaveValue("manual")
   await review.getByLabel("How the point was chosen").selectOption("user_selected")
+  await expect(review.getByText("You have changes that are not saved yet.")).toBeVisible({ timeout: 15_000 })
   await review.getByRole("button", { name: "Save changes" }).click()
   await expect(review.getByText("You have changes that are not saved yet.")).toHaveCount(0, { timeout: 15_000 })
 
