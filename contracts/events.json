@@ -142,6 +142,14 @@
         "schema_version": 1
       }
     },
+    "resolution.check.reminder": {
+      "message": "Reminder: the office says the work on your complaint is done. Please go and look, then tell us if it is fixed.",
+      "payload": {
+        "case_id": "string",
+        "recipient_id": "string",
+        "schema_version": 1
+      }
+    },
     "resolution.citizen_confirmed": {
       "message": "The citizen confirmed the latest response in NagarSuno. This is the citizen's report, not independent physical verification.",
       "payload": {

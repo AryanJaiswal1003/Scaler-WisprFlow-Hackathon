@@ -72,7 +72,7 @@ def test_approved_escalation_downloads_actual_pdf(client):
     client.post(f"/api/v1/cases/{cid}/dispute", headers=citizen, json={"comment": "Issue remains", "assessment_version": response["assessment"]["version"]})
     dossier = client.post(f"/api/v1/cases/{cid}/escalations", headers={**citizen, "Idempotency-Key": "pdf-dossier"}).json()
     client.post(f"/api/v1/escalations/{dossier['id']}/approve", headers=citizen, json={"version": dossier["version"], "content_hash": dossier["content_hash"]})
-    download = client.get(f"/api/v1/escalations/{dossier['id']}/export.pdf", headers=citizen)
+    download = client.post(f"/api/v1/escalations/{dossier['id']}/export.pdf", headers=citizen)
     assert download.status_code == 200, download.text
     assert download.headers["content-type"] == "application/pdf" and download.headers["cache-control"] == "private, no-store"
     document = pypdfium2.PdfDocument(download.content)

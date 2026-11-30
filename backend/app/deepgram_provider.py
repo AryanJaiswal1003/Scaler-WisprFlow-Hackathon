@@ -29,6 +29,11 @@ def deepgram_language() -> str | None:
     return value or None
 
 
+# Deepgram language codes for the report languages. nova-3 returned an empty transcript for
+# Hindi and Kannada speech when no language was given.
+REPORT_LANGUAGES = {"en": "en-IN", "hi": "hi", "kn": "kn"}
+
+
 def deepgram_bool_option(name: str) -> bool | None:
     value = os.getenv(name)
     if value is None:
@@ -40,15 +45,16 @@ def voice_audio_max_bytes() -> int:
     return int(os.getenv("VOICE_AUDIO_MAX_BYTES", str(10 * 1024 * 1024)))
 
 
-def transcribe_audio(audio: bytes, content_type: str | None) -> DeepgramTranscript:
+def transcribe_audio(audio: bytes, content_type: str | None, language: str | None = None) -> DeepgramTranscript:
     api_key = os.getenv("DEEPGRAM_API_KEY", "").strip()
     if not api_key:
         raise DeepgramUnavailable("Deepgram API key is not configured")
 
     params: dict[str, str | bool] = {"model": deepgram_model()}
-    language = deepgram_language()
-    if language:
-        params["language"] = language
+    # The report's language first; DEEPGRAM_LANGUAGE only when it is unknown.
+    spoken = REPORT_LANGUAGES.get(language or "") or deepgram_language()
+    if spoken:
+        params["language"] = spoken
     smart_format = deepgram_bool_option("DEEPGRAM_SMART_FORMAT")
     if smart_format is not None:
         params["smart_format"] = smart_format

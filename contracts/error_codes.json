@@ -3,11 +3,23 @@
     "SUBMISSION_REFUSED": {
       "detail": "Escalation cannot be sent. No authorised destination is configured.",
       "http_status": 409
+    },
+    "internal_error": {
+      "detail": "Internal server error",
+      "http_status": 500
+    },
+    "payload_too_large": {
+      "detail": "Request body is too large",
+      "http_status": 413
+    },
+    "validation_error": {
+      "detail": "List of {type, loc, msg}; submitted input is never echoed.",
+      "http_status": 422
     }
   },
   "http_error_body": {
     "code": "optional string present on coded failures",
-    "detail": "string"
+    "detail": "string, or a list of {type, loc, msg} objects for validation_error"
   },
   "resource_codes": {
     "CASE_NOT_FOUND": {

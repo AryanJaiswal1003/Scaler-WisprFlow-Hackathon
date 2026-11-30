@@ -144,7 +144,7 @@ def main() -> int:
     )
     print("escalation_approve", approve.status_code, approve.text[:200])
     approve.raise_for_status()
-    export = client.get(f"/api/v1/escalations/{escalation_id}/export", headers=ch)
+    export = client.post(f"/api/v1/escalations/{escalation_id}/export", headers=ch)
     print("export", export.status_code, "len=", len(export.text))
     export.raise_for_status()
     print("LIVE_E2E_OK", case_id)

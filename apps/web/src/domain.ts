@@ -5,9 +5,10 @@ export type Capabilities = {
   schema_version: number
   intake: { languages: string[]; categories: string[]; location_sources: string[]; preference_languages: string[]; communication: string[] }
   evidence: { media_types: string[]; max_bytes: number }
-  voice: { simulation: { available: boolean; audio_processed: boolean; language: string }; text: { available: boolean }; live_voice: { available: boolean; reason?: string | null; provider?: VoiceProvider | null; model?: string | null; audio_processed?: boolean; max_audio_bytes?: number; requires_consent?: string[] }; local_voice: { available: boolean } }
+  voice: { simulation: { available: boolean; audio_processed: boolean; language: string }; text: { available: boolean }; live_voice: { available: boolean; reason?: string | null; provider?: VoiceProvider | null; model?: string | null; audio_processed?: boolean; max_audio_bytes?: number; requires_consent?: string[] }; local_voice: { available: boolean }; speech_output?: { available: boolean; provider?: string | null; languages?: string[] } }
   vision: { keyless_available: boolean; gemini_configured: boolean; live_verified: boolean }
   semantic_matching?: {
+    same_report?: { available: boolean; provider: string | null; vision_model: string | null; judge_model: string | null; requires_consent: string[] }
     provider: string
     text: { available: boolean; provider?: string | null; model?: string | null; requires_consent?: string[]; reason?: string | null }
     image: { available: boolean; provider?: string | null; model?: string | null; requires_consent?: string[]; reason?: string | null }
@@ -125,7 +126,7 @@ export type Policy = {
 export type Consent = { id: string; purpose: string; granted: boolean; policy_version: string; created_at: string }
 export type Preferences = { language: string; communication: string; slow_speech: boolean; supported_intake_languages: string[] }
 export type Memory = { id: string; key: string; value: string; expires_at: number | null }
-export type NotificationItem = { id: string; case_id: string | null; message: string; created_at: string; read_at: string | null }
+export type NotificationItem = { id: string; case_id: string | null; kind?: string | null; message: string; created_at: string; read_at: string | null }
 
 export type DataExportIndex = {
   schema_version: number
@@ -145,7 +146,7 @@ export type Conversation = {
   id: string
   mode: string
   language?: string
-  state: { pending?: string; question?: string; category?: string; description?: string; location?: string; _workflow_revision?: number }
+  state: { pending?: string; question?: string; category?: string; category_inferred?: boolean; heard_location?: string; description?: string; location?: string; _workflow_revision?: number }
   revision: number
   draft_id: string | null
   case_id?: string | null
@@ -246,7 +247,7 @@ export type VoiceSession = { id: string; conversation_id: string; mode: string; 
 export type Scenario = { id: string; label: string; turns: string[] }
 export type OfficerTask = { id: string; case_id: string; agency: string; action: string; status: string }
 export type DirectoryEntry = { id: string; email: string; role: string }
-export type Related = { candidates: { issue_id: string; category: string; relationship: string; distance_band_m: number | null; explanation: string; location_precision: string; semantic_score?: number; semantic_provider?: string }[]; limitations: string[]; truncated?: boolean; semantic?: { available: boolean; text_allowed: boolean; image_allowed: boolean; provider: string } }
+export type Related = { candidates: { issue_id: string; category: string; relationship: string; distance_band_m: number | null; explanation: string; location_precision: string; semantic_score?: number; semantic_provider?: string }[]; limitations: string[]; truncated?: boolean; semantic?: { available: boolean; text_allowed: boolean; image_allowed: boolean; provider: string }; likely_same?: import("./features/report/sameReport").LikelySame | null }
 export type AnalyticsCount = { value: string; count: number }
 export type AnalyticsScope = { role: string; visibility: string; case_count: number }
 export type AnalyticsOverview = {
@@ -303,4 +304,15 @@ export function latestGranted(records: Consent[], purpose: string): boolean {
 
 export function strings(value: unknown): string[] {
   return Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : []
+}
+
+/** GET /api/v1/cases/overview — one row per case for the citizen home page. */
+export type CaseOverview = CaseSummary & {
+  created_at?: string
+  updated_at?: string
+  dimensions?: CaseDetail["dimensions"]
+  open_tasks?: { id: string; key: string; action: string; agency: string; status: string; depends_on: string | null }[]
+  agencies?: string[]
+  latest_decision?: { decision: string; comment: string; assessment_version: number; created_at: string } | null
+  next_step?: string
 }

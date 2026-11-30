@@ -308,6 +308,22 @@
             "title": "Audio",
             "type": "string"
           },
+          "language": {
+            "anyOf": [
+              {
+                "enum": [
+                  "en",
+                  "hi",
+                  "kn"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Language"
+          },
           "provider": {
             "anyOf": [
               {
@@ -1106,6 +1122,7 @@
             "anyOf": [
               {
                 "exclusiveMinimum": 0.0,
+                "maximum": 253402300799.0,
                 "type": "integer"
               },
               {
@@ -1278,6 +1295,28 @@
           "refresh_token"
         ],
         "title": "RefreshInput",
+        "type": "object"
+      },
+      "Registration": {
+        "properties": {
+          "email": {
+            "maxLength": 255,
+            "minLength": 3,
+            "title": "Email",
+            "type": "string"
+          },
+          "password": {
+            "maxLength": 128,
+            "minLength": 8,
+            "title": "Password",
+            "type": "string"
+          }
+        },
+        "required": [
+          "email",
+          "password"
+        ],
+        "title": "Registration",
         "type": "object"
       },
       "ResponseInput": {
@@ -1564,6 +1603,19 @@
           "draft_id": {
             "title": "Draft Id",
             "type": "string"
+          },
+          "same_as_issue_id": {
+            "anyOf": [
+              {
+                "maxLength": 36,
+                "minLength": 36,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Same As Issue Id"
           }
         },
         "required": [
@@ -2183,8 +2235,18 @@
       },
       "VoiceSynthesisInput": {
         "properties": {
+          "language": {
+            "default": "en",
+            "enum": [
+              "en",
+              "hi",
+              "kn"
+            ],
+            "title": "Language",
+            "type": "string"
+          },
           "text": {
-            "maxLength": 5000,
+            "maxLength": 2500,
             "minLength": 1,
             "title": "Text",
             "type": "string"
@@ -2256,7 +2318,7 @@
     },
     "/api/v1/agui/rti": {
       "post": {
-        "operationId": "langgraph_agent_endpoint_api_v1_agui_rti_post",
+        "operationId": "rti_agent_endpoint_api_v1_agui_rti_post",
         "requestBody": {
           "content": {
             "application/json": {
@@ -2292,13 +2354,12 @@
             "HTTPBearer": []
           }
         ],
-        "summary": "Langgraph Agent Endpoint"
+        "summary": "Rti Agent Endpoint"
       }
     },
     "/api/v1/agui/rti/health": {
       "get": {
-        "description": "Health check.",
-        "operationId": "health_api_v1_agui_rti_health_get",
+        "operationId": "rti_agent_health_api_v1_agui_rti_health_get",
         "responses": {
           "200": {
             "content": {
@@ -2309,7 +2370,7 @@
             "description": "Successful Response"
           }
         },
-        "summary": "Health"
+        "summary": "Rti Agent Health"
       }
     },
     "/api/v1/analytics/categories": {
@@ -2642,7 +2703,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/Credentials"
+                "$ref": "#/components/schemas/Registration"
               }
             }
           },
@@ -2779,6 +2840,52 @@
           }
         ],
         "summary": "Submit"
+      }
+    },
+    "/api/v1/cases/overview": {
+      "get": {
+        "description": "Home-page summary in a fixed number of set-based queries, independent of the case count.",
+        "operationId": "cases_overview_api_v1_cases_overview_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Cases Overview"
       }
     },
     "/api/v1/cases/{case_id}": {
@@ -4492,8 +4599,8 @@
       }
     },
     "/api/v1/escalations/{escalation_id}/export": {
-      "get": {
-        "operationId": "export_escalation_api_v1_escalations__escalation_id__export_get",
+      "post": {
+        "operationId": "export_escalation_api_v1_escalations__escalation_id__export_post",
         "parameters": [
           {
             "in": "path",
@@ -4536,8 +4643,8 @@
       }
     },
     "/api/v1/escalations/{escalation_id}/export.json": {
-      "get": {
-        "operationId": "export_escalation_json_api_v1_escalations__escalation_id__export_json_get",
+      "post": {
+        "operationId": "export_escalation_json_api_v1_escalations__escalation_id__export_json_post",
         "parameters": [
           {
             "in": "path",
@@ -4578,8 +4685,8 @@
       }
     },
     "/api/v1/escalations/{escalation_id}/export.pdf": {
-      "get": {
-        "operationId": "export_escalation_pdf_api_v1_escalations__escalation_id__export_pdf_get",
+      "post": {
+        "operationId": "export_escalation_pdf_api_v1_escalations__escalation_id__export_pdf_post",
         "parameters": [
           {
             "in": "path",

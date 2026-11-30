@@ -117,29 +117,26 @@ export async function api<T>(path: string, init: RequestInit = {}, retry = true)
   return body as T
 }
 
-export async function apiText(path: string): Promise<string> {
-  const headers = new Headers()
+async function authorizedFetch(path: string, init: RequestInit, retry: boolean): Promise<Response> {
+  const headers = new Headers(init.headers)
   if (accessToken) headers.set("Authorization", `Bearer ${accessToken}`)
-  const response = await fetch(`${API_BASE}${path}`, { headers })
+  const response = await fetch(`${API_BASE}${path}`, { ...init, headers })
+  if (response.status === 401 && retry && refreshToken) {
+    if (await rotate()) return authorizedFetch(path, init, false)
+  }
   if (!response.ok) {
     const body = await parse(response)
     throw new ApiError(response.status, detailOf(body) || response.statusText, body)
   }
-  return response.text()
+  return response
 }
 
-export async function apiBlob(path: string, retry = true): Promise<Blob> {
-  const headers = new Headers()
-  if (accessToken) headers.set("Authorization", `Bearer ${accessToken}`)
-  const response = await fetch(`${API_BASE}${path}`, { headers })
-  if (response.status === 401 && retry && refreshToken) {
-    if (await rotate()) return apiBlob(path, false)
-  }
-  if (!response.ok) {
-    const body = await parse(response)
-    throw new ApiError(response.status, detailOf(body) || response.statusText, body)
-  }
-  return response.blob()
+export async function apiText(path: string, init: RequestInit = {}): Promise<string> {
+  return (await authorizedFetch(path, init, true)).text()
+}
+
+export async function apiBlob(path: string, init: RequestInit = {}): Promise<Blob> {
+  return (await authorizedFetch(path, init, true)).blob()
 }
 
 export async function authHeaders(): Promise<Record<string, string>> {

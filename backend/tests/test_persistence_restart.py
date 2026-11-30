@@ -187,7 +187,7 @@ def test_file_database_persists_resolution_dispute_and_escalation_across_app_res
         assert body["dimensions"]["administrative_outcome"] == "ADMINISTRATIVELY_CLOSED"
         assert body["dimensions"]["physical_resolution_established"] is False
         assert body["dimensions"]["citizen_verification"] == "DISPUTED"
-        export = client.get(f"/api/v1/escalations/{escalation_id}/export.json", headers=headers)
+        export = client.post(f"/api/v1/escalations/{escalation_id}/export.json", headers=headers)
         assert export.status_code == 200
         exported = export.json()
         assert exported["external_submission"] is False

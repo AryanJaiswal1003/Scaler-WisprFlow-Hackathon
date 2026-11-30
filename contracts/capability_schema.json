@@ -23,6 +23,7 @@
         "escalation.submission_refused",
         "escalation.submitted",
         "issue.linked",
+        "resolution.check.reminder",
         "resolution.citizen_confirmed",
         "resolution.disputed",
         "resolution.verification.requested"
@@ -151,6 +152,15 @@
         ]
       },
       "provider": "azure",
+      "same_report": {
+        "available": false,
+        "judge_model": null,
+        "provider": null,
+        "requires_consent": [
+          "EXTERNAL_IMAGE_PROCESSING"
+        ],
+        "vision_model": null
+      },
       "text": {
         "available": false,
         "model": null,
@@ -226,6 +236,18 @@
         "audio_processed": false,
         "available": true,
         "language": "en"
+      },
+      "speech_output": {
+        "available": false,
+        "languages": [
+          "en",
+          "hi",
+          "kn"
+        ],
+        "provider": null,
+        "requires_consent": [
+          "EXTERNAL_SPEECH_PROCESSING"
+        ]
       },
       "text": {
         "available": true

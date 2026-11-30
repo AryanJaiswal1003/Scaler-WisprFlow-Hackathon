@@ -23,19 +23,40 @@ test("citizen can cancel an unfinished report without deleting the retained conv
     data: { language: "en" },
   })
   expect(created.status()).toBe(201)
+  const conversationId = ((await created.json()) as { id: string }).id
 
   await page.addInitScript((token) => {
     sessionStorage.setItem("nagarsuno.interface", "en")
-    sessionStorage.setItem("nagarsuno.refresh", token)
+    // Only seed once: the app rotates the refresh token, so a reload must keep the rotated one.
+    if (!sessionStorage.getItem("nagarsuno.refresh")) sessionStorage.setItem("nagarsuno.refresh", token)
   }, session.refresh_token)
   await page.goto("/app")
 
-  await expect(page.locator("summary").filter({ hasText: /^Continue a report/ })).toBeVisible({ timeout: 30_000 })
-  await page.locator("summary").filter({ hasText: /^Continue a report/ }).click()
-  await expect(page.getByRole("button", { name: "Cancel this unfinished report" })).toBeVisible()
-  await page.getByRole("button", { name: "Cancel this unfinished report" }).click()
+  const finish = page.getByRole("region", { name: "Finish your report" })
+  await expect(finish).toBeVisible({ timeout: 30_000 })
+  await expect(finish.getByText("You started these but did not send them.")).toBeVisible()
+  const unfinished = finish.getByRole("listitem").filter({ has: page.locator(`a[href="/app/report/${conversationId}"]`) })
+  await expect(unfinished).toHaveCount(1)
+  await unfinished.getByRole("button", { name: "Discard" }).click()
 
-  await expect(page.getByRole("main").locator("p").filter({ hasText: "Cancelled intake" }).first()).toBeVisible({ timeout: 30_000 })
-  await expect(page.getByRole("button", { name: "Cancel this unfinished report" })).toHaveCount(0)
-  await expect(page.getByRole("main").locator("p").filter({ hasText: "This report intake was cancelled." }).first()).toBeVisible()
+  // The unfinished report leaves the home list...
+  await expect(unfinished).toHaveCount(0, { timeout: 30_000 })
+  await expect(page.getByRole("heading", { name: "Finish your report" })).toHaveCount(0)
+  await page.reload()
+  await expect(page.getByRole("heading", { name: "What needs fixing today?", level: 1 })).toBeVisible({ timeout: 30_000 })
+  await expect(page.getByRole("heading", { name: "Finish your report" })).toHaveCount(0)
+
+  // ...but the conversation record is retained on the server, marked cancelled.
+  const retained = await page.request.get(`${apiBase}/api/v1/conversations/${conversationId}`, {
+    headers: { Authorization: `Bearer ${session.access_token}` },
+  })
+  expect(retained.status()).toBe(200)
+  const record = await retained.json() as { id: string; state: { status?: string; pending?: string; question?: string } }
+  expect(record.id).toBe(conversationId)
+  expect(record.state.status).toBe("CANCELLED")
+  expect(record.state.pending).toBe("cancelled")
+  expect(record.state.question).toBe("This report intake was cancelled.")
+  const listed = await page.request.get(`${apiBase}/api/v1/conversations`, { headers: { Authorization: `Bearer ${session.access_token}` } })
+  expect(listed.status()).toBe(200)
+  expect((await listed.json() as { id: string; status: string }[]).find((item) => item.id === conversationId)?.status).toBe("CANCELLED")
 })

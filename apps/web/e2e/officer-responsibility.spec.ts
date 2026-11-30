@@ -72,7 +72,7 @@ test("assigned officer acknowledges work, corrects department responsibility, an
   await page.goto(`/officer/cases/${caseId}`)
   const officerNav = page.getByRole("navigation", { name: "NagarSuno" })
   await expect(officerNav.getByRole("link", { name: "Officer desk" })).toBeVisible({ timeout: 30_000 })
-  await expect(officerNav.getByRole("link", { name: /^Notifications/ })).toBeVisible()
+  await expect(officerNav.getByRole("link", { name: /^Updates/ })).toBeVisible()
   await expect(page.getByRole("heading", { name: /Streetlight flickers outside the school gate/i })).toBeVisible({ timeout: 30_000 })
   await expect(page.getByText("Ready").first()).toBeVisible()
   const photoAccept = await page.locator('input[type="file"]').first().getAttribute("accept")

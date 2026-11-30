@@ -1,5 +1,6 @@
 import { createBrowserRouter, Navigate } from "react-router-dom"
 import { lazy, Suspense, type ReactNode } from "react"
+import { LoadingLine } from "../components/loading"
 import { CitizenShell, OfficerShell, Require } from "./shells"
 
 const Landing = lazy(() => import("../features/account/AccountPages").then((module) => ({ default: module.Landing })))
@@ -16,7 +17,7 @@ const ReportPage = lazy(() => import("../features/report/ReportPage").then((modu
 const ReportStart = lazy(() => import("../features/report/ReportPage").then((module) => ({ default: module.ReportStart })))
 
 function page(element: ReactNode) {
-  return <Suspense fallback={<p className="p-8">Loading...</p>}>{element}</Suspense>
+  return <Suspense fallback={<LoadingLine />}>{element}</Suspense>
 }
 
 export const router = createBrowserRouter([

@@ -62,7 +62,7 @@ export function MapPage() {
       openWork: detail ? open.length === 0 ? `${t("unresolvedTasks")}: ${t("no")}` : open.map((task) => [task.action, task.agency].filter(Boolean).join(" · ")).join("\n") : "",
       decision: decisionText(item.id),
       href: `/app/complaints/${item.id}`,
-      color: "#087F78",
+      color: "#b04a22",
     }]
   })
   const publicPoints = (published.data?.features ?? []).flatMap((feature) => {
@@ -255,7 +255,7 @@ export function LocationMap({ latitude, longitude, label }: { latitude: number; 
       if (cancelled || !holder.current) return
       const instance = new maplibre.Map({ container: holder.current, style: styleUrl, center: [longitude, latitude], zoom: 15 })
       instance.on("error", () => setFailed(true))
-      const marker = new maplibre.Marker({ color: "#087F78" })
+      const marker = new maplibre.Marker({ color: "#b04a22" })
       marker.getElement().setAttribute("aria-label", label)
       marker.setLngLat([longitude, latitude]).addTo(instance)
       map = instance
@@ -293,7 +293,6 @@ export function PointPicker({ latitude, longitude, onPick }: { latitude: number 
   const styleUrl = capabilities.data?.maps.style_url
   return (
     <div className="grid gap-2">
-      <p>{t("chooseOnMap")}</p>
       <PickMap anchor={anchorRef.current} latitude={latitude} longitude={longitude} styleUrl={styleUrl} onPick={onPick} />
     </div>
   )
@@ -338,7 +337,7 @@ function PickMap({ anchor, latitude, longitude, styleUrl, onPick }: { anchor: { 
     }
     void import("maplibre-gl").then((maplibre) => {
       if (mapRef.current !== map) return
-      if (!marker.current) marker.current = new maplibre.Marker({ color: "#087F78" }).setLngLat([longitude, latitude]).addTo(map as never)
+      if (!marker.current) marker.current = new maplibre.Marker({ color: "#b04a22" }).setLngLat([longitude, latitude]).addTo(map as never)
       else marker.current.setLngLat([longitude, latitude])
     }).catch(() => setFailed(true))
   }, [latitude, longitude, ready])
@@ -346,8 +345,8 @@ function PickMap({ anchor, latitude, longitude, styleUrl, onPick }: { anchor: { 
   if (failed) return <p>{t("mapFailed")}</p>
   return (
     <div className="min-w-0">
-      <div ref={holder} className="h-64 overflow-hidden rounded-2xl bg-[#f6f7f9]" />
-      <p className="mt-2 text-sm text-muted">{t("mapAttribution")}</p>
+      <div ref={holder} className="h-72 overflow-hidden bg-mist-deep" />
+      <p className="px-3 py-2 text-xs text-muted">{t("mapAttribution")}</p>
     </div>
   )
 }

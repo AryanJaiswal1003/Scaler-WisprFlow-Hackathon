@@ -1,6 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import type { ReactNode } from "react"
 import { useTranslation } from "react-i18next"
+import { Bell, ClipboardList, House, Map as MapIcon, MessageSquarePlus } from "lucide-react"
 import { Navigate, Outlet } from "react-router-dom"
 import { useAuth } from "../auth"
 import { codeLabel } from "../components/form"
@@ -33,12 +34,12 @@ export function CitizenShell() {
   const unread = (notifications.data ?? []).filter((item) => !item.read_at).length
   return (
     <AppFrame title={t("product")} home="/app" links={[
-      { to: "/app/report", label: t("reportIssue") },
-      { to: "/app", label: t("home"), end: true },
-      { to: "/app/map", label: t("map") },
-      { to: "/app/notifications", label: `${t("notifications")} (${unread})` },
+      { to: "/app", label: t("c_navHome"), end: true, icon: House },
+      { to: "/app/report", label: t("c_navReport"), icon: MessageSquarePlus },
+      { to: "/app/map", label: t("c_navMap"), icon: MapIcon },
+      { to: "/app/notifications", label: unread > 0 ? `${t("c_navUpdates")} (${unread})` : t("c_navUpdates"), shortLabel: t("c_navUpdates"), icon: Bell, badge: unread },
     ]} menu={{
-      label: unread > 0 ? `${t("account")} (${unread})` : t("account"),
+      label: t("c_account"),
       detail: email ? `${email} · ${codeLabel(t, "role", role)}` : undefined,
       items: [
         { to: "/app/privacy", label: t("privacy") },
@@ -69,10 +70,10 @@ export function OfficerShell() {
   const unread = (notifications.data ?? []).filter((item) => !item.read_at).length
   return (
     <AppFrame title={t("product")} home="/officer" links={[
-      { to: "/officer", label: t("officerDesk"), end: true },
-      { to: "/officer/notifications", label: `${t("notifications")} (${unread})` },
+      { to: "/officer", label: t("officerDesk"), end: true, icon: ClipboardList },
+      { to: "/officer/notifications", label: unread > 0 ? `${t("c_navUpdates")} (${unread})` : t("c_navUpdates"), shortLabel: t("c_navUpdates"), icon: Bell, badge: unread },
     ]} menu={{
-      label: unread > 0 ? `${t("account")} (${unread})` : t("account"),
+      label: t("c_account"),
       detail: email ? `${email} · ${codeLabel(t, "role", role)}` : undefined,
       items: [],
       signOut: t("signOut"),

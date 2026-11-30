@@ -98,10 +98,19 @@ test("RTI agent fills a disputed case form and keeps portal handoff honest", asy
 
   await page.goto("/")
   await page.getByRole("button", { name: "Enter as a citizen" }).click()
-  await expect(page.getByRole("heading", { name: "What needs fixing in your neighbourhood?", exact: true })).toBeVisible({ timeout: 30_000 })
-  await page.locator("#active-reports summary").click()
-  await page.getByRole("link", { name: description, exact: true }).click()
-  await expect(page.getByRole("heading", { name: description, exact: true })).toBeVisible({ timeout: 30_000 })
+  await expect(page.getByRole("heading", { name: "What needs fixing today?", exact: true, level: 1 })).toBeVisible({ timeout: 30_000 })
+  const mine = page.getByRole("region", { name: "My complaints" })
+  // A disputed complaint has been sent for a higher review, so it is listed under "In progress".
+  await mine.getByRole("tab", { name: /^In progress/ }).click()
+  const card = mine.getByRole("listitem").filter({ has: page.getByRole("link", { name: description, exact: true }) })
+  await expect(card).toHaveCount(1, { timeout: 30_000 })
+  await expect(card.getByText("Sent for a higher review")).toBeVisible()
+  await card.getByRole("link", { name: description, exact: true }).click()
+  await expect(page).toHaveURL(new RegExp(`/app/complaints/${caseId}$`))
+  await expect(page.getByRole("heading", { name: description, exact: true, level: 1 })).toBeVisible({ timeout: 30_000 })
+  // DISPUTED opens the full record automatically so the RTI panel is reachable.
+  const fullRecord = page.locator("details").filter({ has: page.locator("summary", { hasText: "Full record and history" }) })
+  await expect(fullRecord).toHaveAttribute("open", "")
   await expect(page.getByRole("heading", { name: "Ask for information (RTI)" })).toBeVisible({ timeout: 30_000 })
   await expect(page.getByText("The live RTI assistant is unavailable, so NagarSuno will fill the form from stored case records.")).toBeVisible()
   await expect(page.getByText(/Runtime/)).toHaveCount(0)

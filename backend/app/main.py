@@ -1,5 +1,7 @@
 import os
+import re
 import asyncio
+import threading
 import secrets
 import hashlib
 import json
@@ -15,18 +17,19 @@ from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, Query, 
 from fastapi.responses import JSONResponse, PlainTextResponse, Response, StreamingResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from starlette.concurrency import run_in_threadpool
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 from sqlalchemy import delete, func, or_, select, text, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
+from .settings import is_development
 from .db import session, SessionLocal
 from .domain import route
-from .models import AccountDeletion, ApprovalWorkflow, AuthSession, Case, CitizenFeedback, ConsentRecord, Conversation, ConversationDeletion, ConversationMessage, ConversationTurn, Draft, Escalation, EscalationExport, Event, Evidence, EvidenceAssessment, Issue, IssueLink, LoginAttempt, MemoryRecord, Notification, OfficialResponse, OutboxEvent, ProcessingJob, ResolutionAssessment, ResponseEvidence, StoredObject, Task, TaskEvidence, User, UserPreferences, VoiceSession, VoiceTurn
+from .models import AccountDeletion, ApprovalWorkflow, AuthSession, Case, CitizenFeedback, ConsentRecord, Conversation, ConversationDeletion, ConversationMessage, ConversationTurn, Draft, EmbeddingRecord, Escalation, EscalationExport, Event, Evidence, EvidenceAssessment, Issue, IssueLink, LoginAttempt, MemoryRecord, RetiredRefreshToken, Notification, OfficialResponse, OutboxEvent, PhotoDescription, ProcessingJob, ResolutionAssessment, ResponseEvidence, StoredObject, Task, TaskEvidence, User, UserPreferences, VoiceSession, VoiceTurn
 from .account_deletion import account_status, close_account
-from .issue_links import exact_reader, history_view, issue_view, nearby_candidates, recurrence_view, visible_issue
+from .issue_links import case_for_issue, exact_reader, history_view, issue_view, nearby_candidates, recurrence_view, visible_issue
 from .vision import EVIDENCE_MEDIA_TYPES, MAX_UPLOAD_BYTES, InvalidImage, assess_keyless, image_evidence, sanitize_citizen_evidence, sanitize_image
 from .image_capture import apply_to_draft, read_capture, with_capture
-from .intake import SUPPORTED_INTAKE_LANGUAGES, advance
+from .intake import CATEGORIES, SUPPORTED_INTAKE_LANGUAGES, advance, infer_category, infer_location
 from .intake_checkpoint import current_clarification, resume_clarification, start_clarification
 from .approval_graph import build_graph
 from .checkpoints import checkpoint_store
@@ -38,9 +41,10 @@ from .object_store import StorageUnavailable
 from .storage_service import activate_object, asset_descriptor, read_descriptor, schedule_deletion, stage_object, storage_mode
 from .vision_provider import GeminiVision, VisionUnavailable, gemini_configured
 from .deepgram_provider import DeepgramUnavailable, deepgram_configured, deepgram_model, transcribe_audio, voice_audio_max_bytes
-from .wispr_flow_provider import WisprFlowUnavailable, transcribe_audio as transcribe_wispr_audio, wispr_flow_configured
+from .wispr_flow_provider import WisprFlowUnavailable, is_wav, transcribe_audio as transcribe_wispr_audio, wispr_flow_configured
 from .embeddings import azure_openai_configured, azure_openai_deployment, azure_vision_configured, azure_vision_model
 from .semantic import related_with_semantics
+from .foundry import judge_model as foundry_judge_model, same_report_ready, vision_model as foundry_vision_model
 from .submission_provider import ExternalSubmissionUnavailable, external_submission_capabilities, external_submission_configured, submit_escalation_payload
 from .routing import evaluate as evaluate_routing, published_agencies, published_rules
 from .outbox import MESSAGES, enqueue_notice, notify_assignees, record_analysis_event, record_domain_event
@@ -48,13 +52,58 @@ from .case_lifecycle import apply_acknowledgement, apply_cancellation, apply_con
 from .rti import build_rti_application, build_rti_form, build_rti_packet, rti_capabilities
 from .rti_agent import rti_graph
 from .errors import CodedHTTPError, coded_http_error_handler
+from .http_guards import JSON_BODY_MAX_BYTES, MULTIPART_OVERHEAD_BYTES, BodyTooLarge, RequestGuardMiddleware, body_too_large_handler, unhandled_error_handler, validation_error_handler
+from .outbox import drain_notifications, enqueue_check_reminders
+from .sarvam_provider import SPEECH_OUTPUT_LANGUAGES, SarvamUnavailable, sarvam_tts_configured, synthesize_speech
+from fastapi.exceptions import RequestValidationError
+from contextlib import asynccontextmanager
+import logging
 from .intake_context import attach_intake_context, conversation_state_resource, load_personal_memory
 from fastapi.middleware.cors import CORSMiddleware
-from ag_ui_langgraph import add_langgraph_fastapi_endpoint
+from ag_ui.core.types import RunAgentInput
+from ag_ui.encoder import EventEncoder
 from copilotkit import LangGraphAGUIAgent
 
-app = FastAPI(title="NagarSuno API", version="0.1.0")
+INLINE_OUTBOX_INTERVAL_SECONDS = 3.0
+logger = logging.getLogger("nagarsuno.api")
+
+def inline_outbox_enabled() -> bool:
+    return is_development() and os.getenv("NAGARSUNO_INLINE_OUTBOX", "").strip() == "1"
+
+def drain_outbox_once() -> int:
+    with SessionLocal() as db:
+        enqueue_check_reminders(db)
+        return drain_notifications(db)
+
+async def inline_outbox_loop() -> None:
+    # Development stand-in for the Celery beat/worker pair: turns outbox events into notifications.
+    while True:
+        try:
+            await run_in_threadpool(drain_outbox_once)
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            logger.exception("Inline outbox drain failed")
+        await asyncio.sleep(INLINE_OUTBOX_INTERVAL_SECONDS)
+
+@asynccontextmanager
+async def lifespan(_app):
+    task = asyncio.create_task(inline_outbox_loop()) if inline_outbox_enabled() else None
+    try:
+        yield
+    finally:
+        if task is not None:
+            task.cancel()
+            try: await task
+            except asyncio.CancelledError: pass
+
+app = FastAPI(title="NagarSuno API", version="0.1.0", lifespan=lifespan)
 app.add_exception_handler(CodedHTTPError, coded_http_error_handler)
+app.add_exception_handler(RequestValidationError, validation_error_handler)
+app.add_exception_handler(BodyTooLarge, body_too_large_handler)
+app.add_exception_handler(Exception, unhandled_error_handler)
+# Added before CORS so CORS stays outermost and also decorates 413/500 JSON responses.
+app.add_middleware(RequestGuardMiddleware, json_max_bytes=JSON_BODY_MAX_BYTES, multipart_max_bytes=max(MAX_UPLOAD_BYTES, voice_audio_max_bytes()) + MULTIPART_OVERHEAD_BYTES)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[origin.strip() for origin in os.getenv("CORS_ALLOW_ORIGINS", "http://127.0.0.1:5173,http://localhost:5173,http://127.0.0.1:8200,http://localhost:8200").split(",") if origin.strip()],
@@ -66,24 +115,62 @@ bearer = HTTPBearer()
 hasher = PasswordHasher()
 secret = os.getenv("JWT_SECRET", "")
 if not secret:
-    if os.getenv("APP_ENV", "development") != "development":
+    if not is_development():
         raise RuntimeError("JWT_SECRET is required outside development")
     secret = secrets.token_urlsafe(48)
-if os.getenv("APP_ENV", "development") != "development" and (len(secret) < 32 or secret.startswith("development-only")):
+if not is_development() and (len(secret) < 32 or secret.startswith("development-only")):
     raise RuntimeError("JWT_SECRET must be a strong unique secret outside development")
 dummy_hash = hasher.hash(secrets.token_urlsafe(32))
 
-class Credentials(BaseModel):
+def reject_nul(value):
+    if isinstance(value, str):
+        if "\x00" in value: raise ValueError("Text must not contain NUL characters")
+    elif isinstance(value, dict):
+        for key, item in value.items():
+            reject_nul(key); reject_nul(item)
+    elif isinstance(value, (list, tuple)):
+        for item in value: reject_nul(item)
+    return value
+
+class Input(BaseModel):
+    """Base for request bodies: NUL characters are rejected (PostgreSQL text cannot store them)."""
+    @model_validator(mode="before")
+    @classmethod
+    def no_nul_characters(cls, data):
+        return reject_nul(data)
+
+EMAIL_SHAPE = re.compile(r"^[^@\s]+@[^@\s.]+(\.[^@\s.]+)+$")
+
+class Credentials(Input):
     email: str = Field(min_length=3, max_length=255)
     password: str = Field(min_length=8, max_length=128)
 
-class RefreshInput(BaseModel):
+class Registration(Credentials):
+    @field_validator("email")
+    @classmethod
+    def email_shape(cls, value: str) -> str:
+        value = value.strip().lower()
+        if not EMAIL_SHAPE.match(value): raise ValueError("Enter a valid email address")
+        return value
+
+class RefreshInput(Input):
     refresh_token: str = Field(min_length=20, max_length=256)
 
-class DraftInput(BaseModel):
+class DraftInput(Input):
     category: str = Field(min_length=2, max_length=64)
     description: str = Field(min_length=10, max_length=5000)
     location: str = Field(min_length=3, max_length=500)
+
+    @field_validator("category", "description", "location", mode="before")
+    @classmethod
+    def strip_text(cls, value):
+        return value.strip() if isinstance(value, str) else value
+
+    @field_validator("category")
+    @classmethod
+    def known_category(cls, value: str) -> str:
+        if value not in CATEGORIES: raise ValueError("Choose a category from the published catalogue")
+        return value
     latitude: float | None = Field(default=None, ge=-90, le=90, allow_inf_nan=False)
     longitude: float | None = Field(default=None, ge=-180, le=180, allow_inf_nan=False)
     location_source: str | None = None
@@ -97,44 +184,48 @@ class DraftInput(BaseModel):
         if self.latitude is not None and self.location_source not in {"user_selected", "gps", "geocoder", "manual"}: raise ValueError("Choose a location source for coordinates")
         return self
 
-class Submit(BaseModel):
+class Submit(Input):
     draft_id: str
+    # The citizen said this is the same problem as an earlier report they can see.
+    same_as_issue_id: str | None = Field(default=None, min_length=36, max_length=36)
 
-class Feedback(BaseModel):
+SAME_REPORT_STATEMENT = "The citizen said this is the same problem as an earlier report. The reports were not merged."
+
+class Feedback(Input):
     comment: str = Field(min_length=1, max_length=5000)
     assessment_version: int = Field(ge=1, strict=True)
 
-class ResponseInput(BaseModel):
+class ResponseInput(Input):
     text: str = Field(min_length=1, max_length=5000)
     evidence_ids: list[str] = Field(default_factory=list, max_length=20)
     administrative_outcome: Literal["OPEN", "ADMINISTRATIVELY_CLOSED"] | None = None
 
-class ReasonInput(BaseModel):
+class ReasonInput(Input):
     reason: str = Field(min_length=1, max_length=5000)
 
-class AgencyCorrection(BaseModel):
+class AgencyCorrection(Input):
     agency: str = Field(min_length=1, max_length=255)
     reason: str = Field(min_length=1, max_length=2000)
 
-class AssignmentInput(BaseModel):
+class AssignmentInput(Input):
     officer_id: str
 
-class ActionInput(BaseModel):
+class ActionInput(Input):
     action: str = Field(min_length=1, max_length=5000)
     complete: bool = False
 
-class TaskCompletion(BaseModel):
+class TaskCompletion(Input):
     note: str = Field(min_length=1, max_length=5000)
 
-class EscalationEdit(BaseModel):
+class EscalationEdit(Input):
     content: str = Field(min_length=1, max_length=20000)
     version: int = Field(ge=1)
 
-class EscalationApproval(BaseModel):
+class EscalationApproval(Input):
     version: int = Field(ge=1)
     content_hash: str = Field(min_length=64, max_length=64, pattern="^[a-f0-9]{64}$")
 
-class IssueLinkInput(BaseModel):
+class IssueLinkInput(Input):
     target_issue_id: str = Field(min_length=36, max_length=36)
     statement: str = Field(min_length=1, max_length=1000)
 
@@ -145,7 +236,7 @@ class IssueLinkInput(BaseModel):
         self.statement = stripped
         return self
 
-class EscalationSources(BaseModel):
+class EscalationSources(Input):
     version: int = Field(ge=1)
     issue_ids: list[str] = Field(default_factory=list, max_length=20)
     event_ids: list[str] = Field(default_factory=list, max_length=200)
@@ -155,70 +246,73 @@ class EscalationSources(BaseModel):
     citizen_evidence_ids: list[str] = Field(default_factory=list, max_length=50)
     task_evidence_ids: list[str] = Field(default_factory=list, max_length=50)
 
-class ConversationStart(BaseModel):
+class ConversationStart(Input):
     language: str = "en"
 
-class MessageInput(BaseModel):
+class MessageInput(Input):
     content: str = Field(min_length=1, max_length=5000)
     expected_revision: int = Field(ge=0, strict=True)
 
-class WorkflowDecision(BaseModel):
+class WorkflowDecision(Input):
     action: Literal["approve", "reject"]
     draft_version: int = Field(ge=1, strict=True)
 
-class VoiceStart(BaseModel):
+class VoiceStart(Input):
     conversation_id: str
     mode: Literal["simulation", "deepgram", "wispr_flow"] = "simulation"
 
-class VoiceSynthesisInput(BaseModel):
-    text: str = Field(min_length=1, max_length=5000)
+class VoiceSynthesisInput(Input):
+    text: str = Field(min_length=1, max_length=2500)
+    language: Literal["en", "hi", "kn"] = "en"
 
-class SimulatedTurn(BaseModel):
+class SimulatedTurn(Input):
     turn_id: UUID
     transcript: str = Field(min_length=1, max_length=5000)
     is_final: bool = Field(default=True, strict=True)
     expected_revision: int = Field(ge=0, strict=True)
 
-class VisionRequest(BaseModel):
+class VisionRequest(Input):
     provider: Literal["keyless", "gemini"] = "keyless"
     share_with_google: bool = False
 
-class EvidenceReference(BaseModel):
+class EvidenceReference(Input):
     source: Literal["citizen_evidence", "task_evidence"]
     id: str = Field(min_length=36, max_length=36)
 
-class EvidenceCompareInput(BaseModel):
+class EvidenceCompareInput(Input):
     before: EvidenceReference
     after: EvidenceReference
 
 ConsentPurpose = Literal["CONVERSATION_STORAGE", "MICROPHONE_PROCESSING", "EXTERNAL_SPEECH_PROCESSING", "EXTERNAL_IMAGE_PROCESSING", "EXTERNAL_LANGUAGE_MODEL_PROCESSING", "OPTIONAL_PERSONAL_MEMORY", "RAW_AUDIO_RETENTION", "EVIDENCE_SHARING", "EXTERNAL_COMPLAINT_SUBMISSION", "EXTERNAL_ESCALATION_SUBMISSION", "EXTERNAL_RTI_PORTAL_HANDOFF"]
 
-class RtiHandoffInput(BaseModel):
+class RtiHandoffInput(Input):
     confirm_open_portal: Literal[True]
     understand_not_filed: Literal[True]
 
-class ConsentInput(BaseModel):
+class ConsentInput(Input):
     purpose: ConsentPurpose
     granted: bool
     policy_version: Literal["v1"]
 
-class PreferencesInput(BaseModel):
+class PreferencesInput(Input):
     language: Literal["en", "hi", "kn", "ta", "te", "ml"] = "en"
     communication: Literal["text", "voice"] = "text"
     slow_speech: bool = False
 
-class MemoryInput(BaseModel):
+MAX_EPOCH_SECONDS = 253402300799  # 9999-12-31T23:59:59Z
+
+class MemoryInput(Input):
     key: Literal["preferred_locality", "accessibility_note"]
     value: str = Field(min_length=1, max_length=500)
-    expires_at: int | None = Field(default=None, gt=0)
+    expires_at: int | None = Field(default=None, gt=0, le=MAX_EPOCH_SECONDS)
 
-class MapPointInput(BaseModel):
+class MapPointInput(Input):
     latitude: float = Field(ge=-90, le=90, allow_inf_nan=False)
     longitude: float = Field(ge=-180, le=180, allow_inf_nan=False)
     location_source: Literal["user_selected", "gps", "geocoder", "manual"]
     location_uncertainty_m: float | None = Field(default=None, ge=0, le=100000, allow_inf_nan=False)
 
-class DemoLogin(BaseModel):
+class DemoLogin(Input):
     persona: Literal["citizen", "officer", "admin"]
 
 DEMO_ACCOUNTS = {"citizen": "demo-citizen@nagarsuno.local", "officer": "demo-officer@nagarsuno.local", "admin": "demo-admin@nagarsuno.local"}
@@ -235,16 +329,46 @@ def identity(credentials: HTTPAuthorizationCredentials = Depends(bearer), db: Se
     except (jwt.PyJWTError, ValueError, KeyError):
         raise HTTPException(401, "Invalid or expired session")
 
-add_langgraph_fastapi_endpoint(
-    app=app,
-    agent=LangGraphAGUIAgent(
-        name="rti_fill_agent",
-        description="Fills RTI application form fields from a NagarSuno case packet. Does not submit on the government portal.",
-        graph=rti_graph,
-    ),
-    path="/api/v1/agui/rti",
-    dependencies=[Depends(identity)],
+RTI_AGENT = LangGraphAGUIAgent(
+    name="rti_fill_agent",
+    description="Fills RTI application form fields from a NagarSuno case packet. Does not submit on the government portal.",
+    graph=rti_graph,
 )
+# AG-UI thread ids are chosen by the client. Each one is bound to the first user who
+# runs it; the in-memory checkpointer has the same process lifetime as this map.
+RTI_THREAD_OWNERS: dict[str, str] = {}
+RTI_THREAD_LOCK = threading.Lock()
+
+def claim_rti_thread(thread_id: str, user_id: str, *, claim: bool) -> None:
+    with RTI_THREAD_LOCK:
+        owner = RTI_THREAD_OWNERS.setdefault(thread_id, user_id) if claim else RTI_THREAD_OWNERS.get(thread_id, user_id)
+    if owner != user_id: raise HTTPException(404, "Thread not found")
+
+def rti_agent_packet(state: dict, user: User, db: Session) -> dict:
+    """Server-side case packet. Client-supplied packet fields other than case_id are ignored."""
+    packet = state.get("case_packet") if isinstance(state.get("case_packet"), dict) else {}
+    case_id = packet.get("case_id") or state.get("case_id")
+    if not isinstance(case_id, str) or not case_id: raise HTTPException(422, "case_packet.case_id is required")
+    return case_rti_packet_view(own_case(case_id, user, db), db)["packet"]
+
+@app.post("/api/v1/agui/rti")
+async def rti_agent_endpoint(input_data: RunAgentInput, request: Request, user: User = Depends(identity), db: Session = Depends(session)):
+    claim_rti_thread(input_data.thread_id, user.id, claim=False)
+    state = dict(input_data.state) if isinstance(input_data.state, dict) else {}
+    state["case_packet"] = await run_in_threadpool(rti_agent_packet, state, user, db)
+    # Bind the thread only once the caller has proven access to a case.
+    claim_rti_thread(input_data.thread_id, user.id, claim=True)
+    run_input = input_data.model_copy(update={"state": state})
+    encoder = EventEncoder(accept=request.headers.get("accept"))
+    agent = RTI_AGENT.clone()
+    async def events():
+        async for event in agent.run(run_input):
+            yield encoder.encode(event)
+    return StreamingResponse(events(), media_type=encoder.get_content_type())
+
+@app.get("/api/v1/agui/rti/health")
+def rti_agent_health():
+    return {"status": "ok", "agent": {"name": RTI_AGENT.name}}
 
 def access_token_expired(credentials: HTTPAuthorizationCredentials) -> bool:
     try:
@@ -308,16 +432,49 @@ def escalation_hash(dossier: Escalation) -> str:
 def session_response(user: User, auth_session: AuthSession, refresh_token: str):
     return {"access_token": token(user, auth_session.id), "refresh_token": refresh_token, "token_type": "bearer", "expires_in": 900, "role": user.role}
 
-def rate_limit_auth_attempt(db: Session, purpose: str, request: Request, now: int) -> None:
+AUTH_ATTEMPTS_PER_MINUTE = 20
+# Failed logins per account (any network address) before a cool-off. Bounds
+# password guessing that rotates addresses; the cost is that someone who knows
+# an email can make its owner wait 15 minutes.
+LOGIN_FAILURES_PER_ACCOUNT = 10
+LOGIN_ACCOUNT_WINDOW_SECONDS = 900
+# A rotated refresh token presented again within this window is treated as two
+# requests racing (double click, two in-flight calls), not as theft.
+REFRESH_REUSE_GRACE_SECONDS = 30
+REFRESH_TOKEN_SECONDS = 7 * 86400
+# Upper bound on per-case history lists (timeline, citizen decisions).
+CASE_HISTORY_LIMIT = 500
+
+def _auth_source_hash(purpose: str, request: Request) -> str:
     source = request.client.host if request.client else "unknown"
-    source_hash = digest(f"{secret}:{purpose}:{source}")
+    return digest(f"{secret}:{purpose}:{source}")
+
+def check_auth_limit(db: Session, purpose: str, request: Request, now: int) -> None:
+    """Rejects with 429 once this client address has used its per-minute budget."""
+    source_hash = _auth_source_hash(purpose, request)
     db.execute(delete(LoginAttempt).where(LoginAttempt.attempted_at < now - 86400))
     attempts = db.scalar(select(func.count()).select_from(LoginAttempt).where(LoginAttempt.source_hash == source_hash, LoginAttempt.attempted_at > now - 60))
-    if attempts >= 20:
+    if attempts >= AUTH_ATTEMPTS_PER_MINUTE:
         db.commit()
         raise HTTPException(429, f"Too many {purpose} attempts; try again later", headers={"Retry-After": "60"})
-    db.add(LoginAttempt(source_hash=source_hash, attempted_at=now))
+
+def record_auth_attempt(db: Session, purpose: str, request: Request, now: int) -> None:
+    db.add(LoginAttempt(source_hash=_auth_source_hash(purpose, request), attempted_at=now))
     db.commit()
+
+def _account_hash(email: str) -> str:
+    return digest(f"{secret}:login-account:{email}")
+
+def check_account_limit(db: Session, email: str, now: int) -> None:
+    failures = db.scalar(select(func.count()).select_from(LoginAttempt).where(LoginAttempt.source_hash == _account_hash(email), LoginAttempt.attempted_at > now - LOGIN_ACCOUNT_WINDOW_SECONDS))
+    if failures >= LOGIN_FAILURES_PER_ACCOUNT:
+        db.commit()
+        raise HTTPException(429, "Too many failed sign-in attempts for this account; try again later", headers={"Retry-After": str(LOGIN_ACCOUNT_WINDOW_SECONDS)})
+
+def rate_limit_auth_attempt(db: Session, purpose: str, request: Request, now: int) -> None:
+    """Counts every attempt (used for registration)."""
+    check_auth_limit(db, purpose, request, now)
+    record_auth_attempt(db, purpose, request, now)
 
 @app.get("/health/live")
 def live(): return {"status": "ok"}
@@ -346,6 +503,12 @@ def voice_capabilities():
     livekit_config_present = configured_env("LIVEKIT_URL", "LIVEKIT_API_KEY", "LIVEKIT_API_SECRET")
     sarvam_config_present = configured_env("SARVAM_API_KEY")
     return {
+        "speech_output": {
+            "available": sarvam_config_present,
+            "provider": "sarvam" if sarvam_config_present else None,
+            "languages": sorted(SPEECH_OUTPUT_LANGUAGES),
+            "requires_consent": ["EXTERNAL_SPEECH_PROCESSING"],
+        },
         "simulation": {"available": True, "audio_processed": False, "language": "en"},
         "text": {"available": True},
         "live_voice": {
@@ -382,10 +545,10 @@ def voice_capabilities():
                 "reason": "LiveKit provider is not integrated in this build." if livekit_config_present else "LiveKit credentials are not configured.",
             },
             "sarvam": {
-                "available": False,
+                "available": sarvam_config_present,
                 "configured": sarvam_config_present,
-                "mode": None,
-                "reason": "Sarvam provider is not integrated in this build." if sarvam_config_present else "Sarvam credentials are not configured.",
+                "mode": "text_to_speech" if sarvam_config_present else None,
+                "reason": None if sarvam_config_present else "Sarvam credentials are not configured.",
             },
         },
         "continuous_streaming": {
@@ -398,7 +561,12 @@ def voice_capabilities():
 def semantic_capabilities():
     text_available = azure_openai_configured()
     image_available = azure_vision_configured()
+    if same_report_ready():
+        same_report = {"available": True, "provider": "azure_foundry", "vision_model": foundry_vision_model(), "judge_model": foundry_judge_model(), "requires_consent": ["EXTERNAL_IMAGE_PROCESSING", "EXTERNAL_LANGUAGE_MODEL_PROCESSING"]}
+    else:
+        same_report = {"available": image_available, "provider": "azure_ai_vision" if image_available else None, "vision_model": azure_vision_model() if image_available else None, "judge_model": None, "requires_consent": ["EXTERNAL_IMAGE_PROCESSING"]}
     return {
+        "same_report": same_report,
         "provider": "azure",
         "text": {
             "available": text_available,
@@ -423,7 +591,7 @@ def voice_demo_scenarios():
     return {"mode": "simulation", "audio_processed": False, "scenarios": [{"id": "pothole-and-leak", "label": "Pothole and suspected water leak", "turns": ["pothole", "There is a pothole and a suspected leaking water pipeline.", "Near the demonstration market in Bengaluru"]}]}
 
 @app.post("/api/v1/voice/transcribe")
-def transcribe_voice(provider: Literal["deepgram", "wispr_flow"] | None = Form(default=None), audio: UploadFile = File(...), user: User = Depends(identity), db: Session = Depends(session)):
+def transcribe_voice(provider: Literal["deepgram", "wispr_flow"] | None = Form(default=None), language: Literal["en", "hi", "kn"] | None = Form(default=None), audio: UploadFile = File(...), user: User = Depends(identity), db: Session = Depends(session)):
     audio_bytes = audio.file.read(voice_audio_max_bytes() + 1)
     if not audio_bytes: raise HTTPException(422, "Audio is required")
     if len(audio_bytes) > voice_audio_max_bytes(): raise HTTPException(413, "Audio is too large")
@@ -433,16 +601,27 @@ def transcribe_voice(provider: Literal["deepgram", "wispr_flow"] | None = Form(d
     if selected_provider not in {"deepgram", "wispr_flow"}: raise HTTPException(503, "No speech provider configured")
     require_consent(user.id, "MICROPHONE_PROCESSING", db)
     require_consent(user.id, "EXTERNAL_SPEECH_PROCESSING", db)
+    if language is None:
+        prefs = db.get(UserPreferences, user.id)
+        language = prefs.language if prefs else None
     db.close()
     try:
-        transcript_text, speech = transcribe_provider_audio(selected_provider, audio_bytes, audio.content_type, user)
+        transcript_text, speech = transcribe_provider_audio(selected_provider, audio_bytes, audio.content_type, user, language=language)
     except (DeepgramUnavailable, WisprFlowUnavailable) as exc:
         raise HTTPException(503, "Voice transcription is temporarily unavailable") from exc
     return {"mode": selected_provider, "audio_processed": True, "transcript": transcript_text, "speech": speech, "raw_audio_retained": False}
 
 @app.post("/api/v1/voice/synthesize")
-def synthesize_voice(body: VoiceSynthesisInput, user: User = Depends(identity)):
-    raise HTTPException(503, "Voice synthesis is not configured")
+def synthesize_voice(body: VoiceSynthesisInput, user: User = Depends(identity), db: Session = Depends(session)):
+    if not sarvam_tts_configured(): raise HTTPException(503, "Voice synthesis is not configured")
+    # The text can be the citizen's own words (the read-back), so it needs external-speech consent.
+    require_consent(user.id, "EXTERNAL_SPEECH_PROCESSING", db)
+    db.close()
+    try:
+        audio = synthesize_speech(body.text, body.language)
+    except SarvamUnavailable as exc:
+        raise HTTPException(503, "Voice synthesis is temporarily unavailable") from exc
+    return Response(content=audio, media_type="audio/wav", headers={"Cache-Control": "no-store"})
 
 @app.get("/api/v1/privacy/policy")
 def privacy_policy():
@@ -458,7 +637,7 @@ def system_capabilities():
     from .map_defaults import map_capabilities
     submission = external_submission_capabilities()
     routing = published_rules()
-    return {"schema_version": 1, "intake": {"languages": list(SUPPORTED_INTAKE_LANGUAGES), "categories": sorted(CATEGORIES), "location_sources": ["user_selected", "gps", "geocoder", "manual"], "preference_languages": list(get_args(PreferencesInput.model_fields["language"].annotation)), "communication": list(get_args(PreferencesInput.model_fields["communication"].annotation))}, "evidence": {"media_types": list(EVIDENCE_MEDIA_TYPES), "max_bytes": MAX_UPLOAD_BYTES}, "voice": voice_capabilities(), "vision": {"keyless_available": True, "gemini_configured": gemini_configured(), "live_verified": False}, "semantic_matching": semantic_capabilities(), "routing": {"mode": routing["mode"], "ruleset_id": routing["ruleset_id"], "rules_version": routing["rules_version"], "jurisdiction": routing["jurisdiction"], "jurisdiction_verified": routing["jurisdiction_verified"], "rules_published": True, "source_count": len(routing["sources"]), "limitations": routing["limitations"]}, "events": {"transport": "notification_poll", "sse": True, "sse_scope": "notifications_and_case_activity", "notification_types": sorted(MESSAGES)}, "jobs": {"active": ["QUEUED", "RUNNING"], "terminal": ["SUCCEEDED", "CANCELLED", "UNKNOWN"]}, "maps": map_capabilities(), "rti": rti_capabilities(), "submission": submission, "external_submission": submission["available"], "auth": {"demo_login": os.getenv("APP_ENV", "development") == "development", "access_token_seconds": 900, "refresh_transport": "response_body"}}
+    return {"schema_version": 1, "intake": {"languages": list(SUPPORTED_INTAKE_LANGUAGES), "categories": sorted(CATEGORIES), "location_sources": ["user_selected", "gps", "geocoder", "manual"], "preference_languages": list(get_args(PreferencesInput.model_fields["language"].annotation)), "communication": list(get_args(PreferencesInput.model_fields["communication"].annotation))}, "evidence": {"media_types": list(EVIDENCE_MEDIA_TYPES), "max_bytes": MAX_UPLOAD_BYTES}, "voice": voice_capabilities(), "vision": {"keyless_available": True, "gemini_configured": gemini_configured(), "live_verified": False}, "semantic_matching": semantic_capabilities(), "routing": {"mode": routing["mode"], "ruleset_id": routing["ruleset_id"], "rules_version": routing["rules_version"], "jurisdiction": routing["jurisdiction"], "jurisdiction_verified": routing["jurisdiction_verified"], "rules_published": True, "source_count": len(routing["sources"]), "limitations": routing["limitations"]}, "events": {"transport": "notification_poll", "sse": True, "sse_scope": "notifications_and_case_activity", "notification_types": sorted(MESSAGES)}, "jobs": {"active": ["QUEUED", "RUNNING"], "terminal": ["SUCCEEDED", "CANCELLED", "UNKNOWN"]}, "maps": map_capabilities(), "rti": rti_capabilities(), "submission": submission, "external_submission": submission["available"], "auth": {"demo_login": is_development(), "access_token_seconds": 900, "refresh_transport": "response_body"}}
 
 def ensure_demo_user(persona: str, db: Session) -> User:
     email = DEMO_ACCOUNTS[persona]
@@ -471,7 +650,7 @@ def ensure_demo_user(persona: str, db: Session) -> User:
 
 @app.post("/api/v1/auth/demo")
 def demo_login(body: DemoLogin, db: Session = Depends(session)):
-    if os.getenv("APP_ENV", "development") != "development": raise HTTPException(404, "Not found")
+    if not is_development(): raise HTTPException(404, "Not found")
     for persona in DEMO_ACCOUNTS: ensure_demo_user(persona, db)
     user = ensure_demo_user(body.persona, db)
     refresh_token = secrets.token_urlsafe(48)
@@ -480,7 +659,7 @@ def demo_login(body: DemoLogin, db: Session = Depends(session)):
     return session_response(user, auth_session, refresh_token)
 
 @app.post("/api/v1/auth/register", status_code=201)
-def register(body: Credentials, request: Request, db: Session = Depends(session)):
+def register(body: Registration, request: Request, db: Session = Depends(session)):
     rate_limit_auth_attempt(db, "register", request, int(time.time()))
     user = User(email=body.email.strip().lower(), password_hash=hasher.hash(body.password), role="citizen")
     db.add(user)
@@ -493,12 +672,20 @@ def register(body: Credentials, request: Request, db: Session = Depends(session)
 @app.post("/api/v1/auth/login")
 def login(body: Credentials, request: Request, db: Session = Depends(session)):
     now = int(time.time())
-    rate_limit_auth_attempt(db, "login", request, now)
-    user = db.scalar(select(User).where(User.email == body.email.strip().lower()))
+    # Checked before the password so guessing stays bounded; only failures
+    # are counted, so people sharing one network address can still sign in.
+    email = body.email.strip().lower()
+    check_auth_limit(db, "login", request, now)
+    check_account_limit(db, email, now)
+    user = db.scalar(select(User).where(User.email == email))
     try:
         valid = hasher.verify(user.password_hash if user and user.closed_at is None else dummy_hash, body.password)
         if not user or user.closed_at is not None or not valid: raise ValueError()
-    except (VerifyMismatchError, InvalidHashError, ValueError): raise HTTPException(401, "Invalid credentials")
+    except (VerifyMismatchError, InvalidHashError, ValueError):
+        db.rollback()
+        db.add(LoginAttempt(source_hash=_account_hash(email), attempted_at=now))
+        record_auth_attempt(db, "login", request, now)
+        raise HTTPException(401, "Invalid credentials")
     refresh_token = secrets.token_urlsafe(48)
     auth_session = AuthSession(user_id=user.id, refresh_hash=digest(refresh_token), expires_at=now + 7 * 86400, revoked=False)
     db.add(auth_session); db.commit()
@@ -506,19 +693,32 @@ def login(body: Credentials, request: Request, db: Session = Depends(session)):
 
 @app.post("/api/v1/auth/refresh")
 def refresh(body: RefreshInput, request: Request, db: Session = Depends(session)):
-    rate_limit_auth_attempt(db, "refresh", request, int(time.time()))
+    # A valid refresh token is a 48-byte secret, so rotating it is never
+    # throttled (whole villages can share one carrier-NAT address). Only
+    # invalid tokens count toward, and are rejected by, the per-address limit.
+    now = int(time.time())
     old_hash = digest(body.refresh_token)
     replacement = secrets.token_urlsafe(48)
     statement = update(AuthSession).where(AuthSession.refresh_hash == old_hash, AuthSession.revoked.is_(False), AuthSession.expires_at > int(time.time())).values(refresh_hash=digest(replacement)).returning(AuthSession.id, AuthSession.user_id)
     row = db.execute(statement).first()
     if not row:
         db.rollback()
+        retired = db.get(RetiredRefreshToken, old_hash)
+        if retired is not None and now - retired.retired_at >= REFRESH_REUSE_GRACE_SECONDS:
+            # A token that was already rotated away came back: someone holds a
+            # copy. Revoke the session so neither copy keeps working (BE-14).
+            db.execute(update(AuthSession).where(AuthSession.id == retired.session_id).values(revoked=True))
+            db.commit()
+        check_auth_limit(db, "refresh", request, now)
+        record_auth_attempt(db, "refresh", request, now)
         raise HTTPException(401, "Invalid or expired refresh token")
     user = db.get(User, row.user_id)
     auth_session = db.get(AuthSession, row.id)
     if not user or user.closed_at is not None or not auth_session:
         db.rollback()
         raise HTTPException(401, "Invalid or expired refresh token")
+    db.add(RetiredRefreshToken(refresh_hash=old_hash, session_id=row.id, retired_at=now))
+    db.execute(delete(RetiredRefreshToken).where(RetiredRefreshToken.retired_at < now - REFRESH_TOKEN_SECONDS))
     db.commit()
     return session_response(user, auth_session, replacement)
 
@@ -567,7 +767,9 @@ def data_export_section(section: str, response: Response, cursor: UUID | None = 
 @app.get("/api/v1/notifications")
 def list_notifications(user: User = Depends(identity), db: Session = Depends(session)):
     rows = db.scalars(select(Notification).where(Notification.user_id == user.id).order_by(Notification.created_at.desc(), Notification.id.desc()).limit(100)).all()
-    return [{"id": n.id, "case_id": n.case_id, "message": n.message, "created_at": n.created_at, "read_at": n.read_at} for n in rows]
+    kinds = dict(db.execute(select(OutboxEvent.id, OutboxEvent.event_type).where(OutboxEvent.id.in_([n.outbox_event_id for n in rows]))).all()) if rows else {}
+    # `kind` lets the app say the notice in the person's language; `message` stays the stored English text.
+    return [{"id": n.id, "case_id": n.case_id, "kind": kinds.get(n.outbox_event_id), "message": n.message, "created_at": n.created_at, "read_at": n.read_at} for n in rows]
 
 def notification_stream_fingerprint(credentials: HTTPAuthorizationCredentials, user_id: str) -> str:
     # A new short-lived session per poll avoids holding database connections while idle.
@@ -808,9 +1010,32 @@ def advance_conversation(c: Conversation, content: str, user: User, db: Session)
     if pending not in {"category", "description", "location"}: raise HTTPException(409, "Conversation is not accepting input")
     value = content.strip()
     if not value: raise HTTPException(422, "Message cannot be blank")
-    if pending == "category": value = value.lower().replace(" ", "_")[:64]
     if pending == "location" and len(value) > 500: raise HTTPException(422, "Location is too long")
-    previous[pending] = value
+    if pending == "category":
+        code = value.lower().replace(" ", "_")[:64]
+        if code in CATEGORIES:
+            previous["category"] = code
+            previous.pop("category_inferred", None)
+        else:
+            # A free-text first message is kept: infer the category when the keyword table
+            # matches, and keep a long enough sentence as the description either way.
+            inferred = infer_category(value)
+            if inferred:
+                previous["category"] = inferred
+                previous["category_inferred"] = True
+            else:
+                previous["category"] = code
+            if len(value) >= 10 and not previous.get("description"):
+                previous["description"] = value
+            heard = infer_location(value)
+            if heard and not previous.get("location"):
+                previous["heard_location"] = heard
+    else:
+        previous[pending] = value
+        if pending == "location":
+            previous.pop("heard_location", None)
+        elif not previous.get("location") and (heard := infer_location(value)):
+            previous["heard_location"] = heard
     state = advance(previous)
     state.update(resume_clarification(c.id, dict(c.state), state))
     c.state = state
@@ -851,12 +1076,13 @@ def own_voice_session(session_id: str, user: User, db: Session, lock: bool = Fal
     if not voice: raise HTTPException(404, "Voice session not found")
     return voice
 
-def transcribe_provider_audio(provider: str, audio: bytes, content_type: str | None, user: User, conversation_id: str | None = None) -> tuple[str, dict]:
+def transcribe_provider_audio(provider: str, audio: bytes, content_type: str | None, user: User, conversation_id: str | None = None, language: str | None = None) -> tuple[str, dict]:
     if provider == "deepgram":
-        transcript = transcribe_audio(audio, content_type)
+        transcript = transcribe_audio(audio, content_type, language=language)
         return transcript.transcript, {"provider": "deepgram", "model": transcript.model, "confidence": transcript.confidence, "request_id": transcript.request_id}
     if provider == "wispr_flow":
-        transcript = transcribe_wispr_audio(audio, user_id=user.id, conversation_id=conversation_id)
+        if not is_wav(audio): raise HTTPException(415, "Wispr Flow needs WAV audio")
+        transcript = transcribe_wispr_audio(audio, user_id=user.id, conversation_id=conversation_id, language=language)
         return transcript.transcript, {"provider": "wispr_flow", "model": transcript.model, "request_id": transcript.request_id, "detected_language": transcript.detected_language, "total_time_ms": transcript.total_time_ms}
     raise HTTPException(409, "This voice session does not process audio")
 
@@ -928,10 +1154,11 @@ def provider_audio_turn(session_id: str, turn_id: UUID = Form(...), expected_rev
         return with_live_intake_context(existing.result, user, db)
     if conversation.state.get("_workflow_revision", 0) != expected_revision:
         raise HTTPException(409, "Conversation changed; reload before answering")
+    spoken_language = conversation.language
 
     db.rollback()
     try:
-        transcript_text, speech = transcribe_provider_audio(provider_mode, audio_bytes, audio.content_type, user, conversation_id)
+        transcript_text, speech = transcribe_provider_audio(provider_mode, audio_bytes, audio.content_type, user, conversation_id, language=spoken_language)
     except (DeepgramUnavailable, WisprFlowUnavailable) as exc:
         raise HTTPException(503, "Voice transcription is temporarily unavailable") from exc
 
@@ -970,10 +1197,12 @@ def provider_transcription(session_id: str, audio: UploadFile = File(...), user:
     if voice.status != "CONNECTED" or voice.expires_at <= int(time.time()): raise HTTPException(409, "Voice session is closed or expired")
     conversation_id = voice.conversation_id
     provider_mode = voice.mode
-    require_active_conversation(own_conversation(conversation_id, user, db))
+    conversation = own_conversation(conversation_id, user, db)
+    require_active_conversation(conversation)
+    spoken_language = conversation.language
     db.close()
     try:
-        transcript_text, speech = transcribe_provider_audio(provider_mode, audio_bytes, audio.content_type, user, conversation_id)
+        transcript_text, speech = transcribe_provider_audio(provider_mode, audio_bytes, audio.content_type, user, conversation_id, language=spoken_language)
     except (DeepgramUnavailable, WisprFlowUnavailable) as exc:
         raise HTTPException(503, "Voice transcription is temporarily unavailable") from exc
     return {"mode": provider_mode, "audio_processed": True, "transcript": transcript_text, "speech": speech}
@@ -1064,6 +1293,11 @@ def confirm_issue_link(issue_id: str, body: IssueLinkInput, user: User = Depends
     if db.scalar(select(IssueLink.id).where(IssueLink.left_issue_id == left, IssueLink.right_issue_id == right)): raise HTTPException(409, "Link already recorded")
     link = IssueLink(left_issue_id=left, right_issue_id=right, confirmed_from_issue_id=issue_id, confirmed_by=user.id, statement=body.statement)
     db.add(link)
+    try:
+        db.flush()  # assign link.id before the event and notice reference it
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(409, "Link already recorded")
     db.add(Event(case_id=source_case.id, actor_id=user.id, kind="issue.linked", detail="The citizen confirmed a link to another report. The reports were not merged.", subject_id=link.id))
     other = next(item for item in locked if item.issue_id != issue_id)
     if other.owner_id != user.id: enqueue_notice(db, "issue.linked", other.id, other.owner_id, link_id=link.id)
@@ -1137,10 +1371,11 @@ def evidence_reference_view(reference: EvidenceReference, user: User, db: Sessio
     }
 
 @app.post("/api/v1/evidence", status_code=201)
-async def upload_evidence(draft_id: str = Form(), consent: bool = Form(), file: UploadFile = File(), user: User = Depends(identity), db: Session = Depends(session)):
+def upload_evidence(draft_id: str = Form(), consent: bool = Form(), file: UploadFile = File(), user: User = Depends(identity), db: Session = Depends(session)):
+    # Plain def: FastAPI runs this in the threadpool, so DB, PIL and S3 work stays off the event loop.
     if not consent: raise HTTPException(422, "Evidence storage consent is required")
     draft_owned(draft_id, user, db)
-    raw = await file.read(MAX_UPLOAD_BYTES + 1)
+    raw = file.file.read(MAX_UPLOAD_BYTES + 1)
     capture = read_capture(raw)
     try:
         data, media_type, width, height, digest = sanitize_citizen_evidence(raw, file.content_type)
@@ -1360,6 +1595,9 @@ def delete_evidence(evidence_id: str, user: User = Depends(identity), db: Sessio
         try: schedule_deletion(db, object_id, user.id)
         except StorageUnavailable as exc: raise HTTPException(503, "Evidence storage cleanup could not be scheduled") from exc
     for assessment in db.scalars(select(EvidenceAssessment).where(EvidenceAssessment.evidence_id == e.id)).all(): db.delete(assessment)
+    # A removed photo must not keep matching other reports.
+    db.execute(delete(PhotoDescription).where(PhotoDescription.evidence_id == e.id))
+    db.execute(delete(EmbeddingRecord).where(EmbeddingRecord.source_type == "evidence", EmbeddingRecord.source_id == e.id))
     db.delete(e)
     if case:
         db.add(Event(case_id=case.id, actor_id=user.id, kind="evidence.deleted", detail="Citizen removed an evidence asset."))
@@ -1468,6 +1706,11 @@ def submit(body: Submit, idempotency_key: str = Header(min_length=1, max_length=
     require_map_point(d)
     require_current_routing(d)
     if db.scalar(select(Case.id).where(Case.draft_id == d.id)): raise HTTPException(409, "Draft already submitted")
+    same_as_case = None
+    if body.same_as_issue_id:
+        target = db.get(Issue, body.same_as_issue_id)
+        same_as_case = case_for_issue(body.same_as_issue_id, db) if target else None
+        if not target or not same_as_case or not (target.public_issue or exact_reader(target.id, user, db)): raise HTTPException(404, "Issue not found")
     try:
         issue = Issue(category=d.category, location=d.location, latitude=d.latitude, longitude=d.longitude, location_source=d.location_source, location_uncertainty_m=d.location_uncertainty_m, public_issue=d.public_issue)
         db.add(issue); db.flush()
@@ -1477,6 +1720,12 @@ def submit(body: Submit, idempotency_key: str = Header(min_length=1, max_length=
             db.add(Task(case_id=case.id, **item, status="BLOCKED_BY_DEPENDENCY" if item["depends_on"] else "READY"))
         db.add(Event(case_id=case.id, actor_id=user.id, kind="case.created", detail="Created internally; not sent to an authority."))
         enqueue_notice(db, "case.created", case.id, user.id)
+        if same_as_case:
+            left, right = sorted((issue.id, same_as_case.issue_id))
+            link = IssueLink(left_issue_id=left, right_issue_id=right, confirmed_from_issue_id=issue.id, confirmed_by=user.id, statement=SAME_REPORT_STATEMENT)
+            db.add(link); db.flush()
+            db.add(Event(case_id=case.id, actor_id=user.id, kind="issue.linked", detail="The citizen said this is the same problem as an earlier report. The reports were not merged.", subject_id=link.id))
+            if same_as_case.owner_id != user.id: enqueue_notice(db, "issue.linked", same_as_case.id, same_as_case.owner_id, link_id=link.id)
         db.commit()
     except IntegrityError:
         db.rollback()
@@ -1495,18 +1744,79 @@ def cases(user: User = Depends(identity), db: Session = Depends(session)):
     issues = {issue.id: issue for issue in db.scalars(select(Issue).where(Issue.id.in_([row.issue_id for row in rows]))).all()} if rows else {}
     return [{"id": row.id, "status": row.status, "description": row.description, "category": issues[row.issue_id].category if row.issue_id in issues else None, "location": issues[row.issue_id].location if row.issue_id in issues else None, "latitude": issues[row.issue_id].latitude if row.issue_id in issues else None, "longitude": issues[row.issue_id].longitude if row.issue_id in issues else None} for row in rows]
 
+@app.get("/api/v1/cases/overview")
+def cases_overview(limit: int = Query(default=50, ge=1, le=100), user: User = Depends(identity), db: Session = Depends(session)):
+    """Home-page summary in a fixed number of set-based queries, independent of the case count."""
+    rows = list(db.scalars(visible_cases_query(user).order_by(Case.created_at.desc(), Case.id.desc()).limit(limit)).all())
+    if not rows:
+        return []
+    case_ids = [row.id for row in rows]
+    issues = {issue.id: issue for issue in db.scalars(select(Issue).where(Issue.id.in_({row.issue_id for row in rows}))).all()}
+    tasks_by_case: dict[str, list[Task]] = {case_id: [] for case_id in case_ids}
+    for task in db.scalars(select(Task).where(Task.case_id.in_(case_ids))).all():
+        tasks_by_case[task.case_id].append(task)
+    latest_version = select(ResolutionAssessment.case_id, func.max(ResolutionAssessment.version).label("version")).where(ResolutionAssessment.case_id.in_(case_ids)).group_by(ResolutionAssessment.case_id).subquery()
+    assessments = {item.case_id: item for item in db.scalars(select(ResolutionAssessment).join(latest_version, (ResolutionAssessment.case_id == latest_version.c.case_id) & (ResolutionAssessment.version == latest_version.c.version))).all()}
+    dossiers: dict[str, Escalation] = {}
+    for dossier in db.scalars(select(Escalation).where(Escalation.case_id.in_(case_ids)).order_by(Escalation.created_at.desc(), Escalation.id.desc())).all():
+        dossiers.setdefault(dossier.case_id, dossier)
+    exports = set()
+    if dossiers:
+        exports = {(row.escalation_id, row.version, row.content_hash) for row in db.execute(select(EscalationExport.escalation_id, EscalationExport.version, EscalationExport.content_hash).where(EscalationExport.escalation_id.in_([d.id for d in dossiers.values()]))).all()}
+    submitted: set[tuple[str, str | None]] = set()
+    refused: set[str] = set()
+    updated_at: dict[str, datetime] = {}
+    for row in db.execute(select(Event.case_id, Event.kind, Event.subject_id).where(Event.case_id.in_(case_ids), Event.kind.in_(("escalation.submitted", "escalation.submission_refused")))).all():
+        if row.kind == "escalation.submitted": submitted.add((row.case_id, row.subject_id))
+        else: refused.add(row.case_id)
+    for case_id, latest in db.execute(select(Event.case_id, func.max(Event.created_at)).where(Event.case_id.in_(case_ids)).group_by(Event.case_id)).all():
+        if latest is not None:
+            updated_at[case_id] = latest if latest.tzinfo is not None else latest.replace(tzinfo=timezone.utc)
+    decisions: dict[str, dict] = {}
+    for feedback, version in db.execute(select(CitizenFeedback, ResolutionAssessment.version).join(ResolutionAssessment, CitizenFeedback.assessment_id == ResolutionAssessment.id).where(CitizenFeedback.case_id.in_(case_ids)).order_by(CitizenFeedback.created_at.desc(), CitizenFeedback.id.desc())).all():
+        decisions.setdefault(feedback.case_id, {"decision": feedback.decision, "comment": feedback.comment, "assessment_version": version, "created_at": feedback.created_at})
+    output = []
+    for c in rows:
+        issue = issues.get(c.issue_id)
+        dossier = dossiers.get(c.id)
+        dimensions = dimensions_from(c, assessments.get(c.id), dossier, exported=bool(dossier and (dossier.id, dossier.version, escalation_hash(dossier)) in exports), submitted=bool(dossier and (c.id, dossier.id) in submitted), refused=c.id in refused)
+        tasks = ordered_case_tasks(c, tasks_by_case[c.id])
+        candidates = (c.routing_snapshot or {}).get("candidates") or []
+        agencies = list(dict.fromkeys(item["agency"] for item in candidates if isinstance(item, dict) and isinstance(item.get("agency"), str)))
+        latest = max(filter(None, (c.created_at, updated_at.get(c.id))))
+        output.append({
+            "id": c.id, "description": c.description, "category": issue.category if issue else None, "location": issue.location if issue else None,
+            "status": c.status, "created_at": c.created_at, "updated_at": latest,
+            "latitude": issue.latitude if issue else None, "longitude": issue.longitude if issue else None,
+            "dimensions": dimensions,
+            "open_tasks": [{"id": t.id, "key": t.key, "action": t.action, "agency": t.agency, "status": t.status, "depends_on": t.depends_on} for t in tasks if t.status not in OPEN_TASK_EXCLUDED],
+            "agencies": agencies,
+            "latest_decision": decisions.get(c.id),
+            "next_step": next_step(c, dimensions, tasks),
+        })
+    return output
+
 def case_dimensions(c: Case, db: Session) -> dict:
     assessment = db.scalar(select(ResolutionAssessment).where(ResolutionAssessment.case_id == c.id).order_by(ResolutionAssessment.version.desc()).limit(1))
     dossier = db.scalar(select(Escalation).where(Escalation.case_id == c.id).order_by(Escalation.created_at.desc(), Escalation.id.desc()).limit(1))
+    exported = submitted = refused = False
+    if dossier:
+        exported = bool(db.scalar(select(EscalationExport.id).where(EscalationExport.escalation_id == dossier.id, EscalationExport.version == dossier.version, EscalationExport.content_hash == escalation_hash(dossier)).limit(1)))
+        submitted = bool(db.scalar(select(Event.id).where(Event.case_id == c.id, Event.kind == "escalation.submitted", Event.subject_id == dossier.id).limit(1)))
+        refused = bool(db.scalar(select(Event.id).where(Event.case_id == c.id, Event.kind == "escalation.submission_refused").limit(1)))
+    return dimensions_from(c, assessment, dossier, exported=exported, submitted=submitted, refused=refused)
+
+def dimensions_from(c: Case, assessment: ResolutionAssessment | None, dossier: Escalation | None, *, exported: bool, submitted: bool, refused: bool) -> dict:
+    """Pure dimension derivation shared by case detail (per case) and the overview (set-based)."""
     evidence = "NOT_ASSESSED" if assessment is None else "PARTIAL" if assessment.checks.get("evidence_attached") else "MISSING"
     escalation = "NOT_STARTED"
     if dossier:
         escalation = "APPROVED" if dossier.approved and dossier.approved_version == dossier.version and dossier.approved_hash == escalation_hash(dossier) else "DRAFTED"
-        if escalation == "APPROVED" and db.scalar(select(EscalationExport.id).where(EscalationExport.escalation_id == dossier.id, EscalationExport.version == dossier.version, EscalationExport.content_hash == escalation_hash(dossier)).limit(1)):
+        if escalation == "APPROVED" and exported:
             escalation = "EXPORT_PREPARED"
-        if db.scalar(select(Event.id).where(Event.case_id == c.id, Event.kind == "escalation.submitted", Event.subject_id == dossier.id).limit(1)):
+        if submitted:
             escalation = "SUBMITTED"
-        if escalation != "SUBMITTED" and db.scalar(select(Event.id).where(Event.case_id == c.id, Event.kind == "escalation.submission_refused").limit(1)):
+        if escalation != "SUBMITTED" and refused:
             escalation = "SUBMISSION_REFUSED"
     cited = None
     manifest = dossier.source_manifest if dossier is not None else None
@@ -1514,6 +1824,31 @@ def case_dimensions(c: Case, db: Session) -> dict:
     if assessment is not None and isinstance(cited_ids, list):
         cited = assessment.id in cited_ids
     return {"lifecycle": c.lifecycle_status, "administrative_outcome": c.administrative_outcome, "evidence_assessment": evidence, "citizen_verification": c.citizen_verification, "escalation": escalation, "physical_resolution_established": False, "latest_check_cited": cited}
+
+def visible_cases_query(user: User):
+    """Citizen: own cases. Officer: own cases and cases with a task assigned to them. Admin: all."""
+    if user.role == "admin":
+        return select(Case)
+    if user.role == "officer":
+        return select(Case).where(or_(Case.owner_id == user.id, Case.id.in_(select(Task.case_id).where(Task.assigned_to == user.id))))
+    return select(Case).where(Case.owner_id == user.id)
+
+OPEN_TASK_EXCLUDED = ("COMPLETED", "CANCELLED")
+WORK_STARTED = ("ACKNOWLEDGED", "IN_PROGRESS", "COMPLETED")
+
+def next_step(c: Case, dimensions: dict, tasks: list[Task]) -> str:
+    """Plain-language bucket shown to citizens; derived only from stored status fields."""
+    if c.status == "CANCELLED" or c.lifecycle_status == "CANCELLED":
+        return "CLOSED"
+    if c.status == "RESOLVED" or c.lifecycle_status == "CLOSED":
+        return "RESOLVED" if c.citizen_verification == "CONFIRMED" else "CLOSED"
+    if c.status in {"DISPUTED", "ESCALATION_DRAFTED"} or dimensions["escalation"] != "NOT_STARTED":
+        return "ESCALATED"
+    if c.status == "AWAITING_CITIZEN_VERIFICATION":
+        return "CHECK_THE_WORK"
+    if c.lifecycle_status == "IN_PROGRESS" or any(task.assigned_to and task.status in WORK_STARTED for task in tasks):
+        return "WORK_IN_PROGRESS"
+    return "WAITING_FOR_OFFICER"
 
 ANALYTICS_LIMITATIONS = [
     "Analytics are computed from stored NagarSuno rows the caller can already read.",
@@ -1639,7 +1974,9 @@ def case_dependencies(case_id: str, user: User = Depends(identity), db: Session 
 @app.get("/api/v1/cases/{case_id}/timeline")
 def timeline(case_id: str, user: User = Depends(identity), db: Session = Depends(session)):
     readable_case(case_id, user, db)
-    return [{"id": e.id, "kind": e.kind, "detail": e.detail, "subject_id": e.subject_id, "created_at": e.created_at} for e in db.scalars(select(Event).where(Event.case_id == case_id).order_by(Event.created_at, Event.id))]
+    # Newest CASE_HISTORY_LIMIT events, returned oldest first (BE-13).
+    rows = db.scalars(select(Event).where(Event.case_id == case_id).order_by(Event.created_at.desc(), Event.id.desc()).limit(CASE_HISTORY_LIMIT)).all()
+    return [{"id": e.id, "kind": e.kind, "detail": e.detail, "subject_id": e.subject_id, "created_at": e.created_at} for e in reversed(rows)]
 
 def case_stream_batch(credentials: HTTPAuthorizationCredentials, user_id: str, case_id: str) -> list[dict]:
     with SessionLocal() as db:
@@ -1685,14 +2022,14 @@ def reviewed_assessment(c: Case, body: Feedback, db: Session, allowed: set[str])
 @app.get("/api/v1/cases/{case_id}/feedback")
 def feedback_history(case_id: str, user: User = Depends(identity), db: Session = Depends(session)):
     readable_case(case_id, user, db)
-    rows = db.execute(select(CitizenFeedback, ResolutionAssessment.version).join(ResolutionAssessment, CitizenFeedback.assessment_id == ResolutionAssessment.id).where(CitizenFeedback.case_id == case_id).order_by(CitizenFeedback.created_at, CitizenFeedback.id)).all()
+    rows = db.execute(select(CitizenFeedback, ResolutionAssessment.version).join(ResolutionAssessment, CitizenFeedback.assessment_id == ResolutionAssessment.id).where(CitizenFeedback.case_id == case_id).order_by(CitizenFeedback.created_at.desc(), CitizenFeedback.id.desc()).limit(CASE_HISTORY_LIMIT)).all()[::-1]
     return [{"id": feedback.id, "assessment_id": feedback.assessment_id, "assessment_version": version, "decision": feedback.decision, "comment": feedback.comment, "created_at": feedback.created_at} for feedback, version in rows]
 
 @app.post("/api/v1/cases/{case_id}/dispute")
 def dispute(case_id: str, body: Feedback, idempotency_key: str | None = Header(default=None, min_length=1, max_length=128), user: User = Depends(identity), db: Session = Depends(session)):
     c = own_case(case_id, user, db, lock=True)
-    request_hash = digest(json.dumps({"comment": body.comment, "assessment_version": body.assessment_version}, sort_keys=True, separators=(",", ":")))
-    replay = stored_operation(db, user.id, "case.dispute", idempotency_key, request_hash)
+    request_hash = digest(json.dumps({"case_id": c.id, "comment": body.comment, "assessment_version": body.assessment_version}, sort_keys=True, separators=(",", ":")))
+    replay = stored_operation(db, c.id, user.id, "case.dispute", idempotency_key, request_hash)
     if replay is not None: return replay
     assessment = reviewed_assessment(c, body, db, {"AWAITING_CITIZEN_VERIFICATION", "RESOLVED"})
     db.add(CitizenFeedback(case_id=c.id, assessment_id=assessment.id, citizen_id=user.id, decision="DISPUTED", comment=body.comment))
@@ -1709,8 +2046,8 @@ def dispute(case_id: str, body: Feedback, idempotency_key: str | None = Header(d
 def cancel_case(case_id: str, body: ReasonInput, idempotency_key: str | None = Header(default=None, min_length=1, max_length=128), user: User = Depends(identity), db: Session = Depends(session)):
     c = own_case(case_id, user, db, lock=True)
     if not body.reason.strip(): raise HTTPException(422, "Reason cannot be blank")
-    request_hash = digest(body.reason)
-    replay = stored_operation(db, user.id, "case.cancellation", idempotency_key, request_hash)
+    request_hash = digest(json.dumps({"case_id": c.id, "reason": body.reason}, ensure_ascii=False, sort_keys=True, separators=(",", ":")))
+    replay = stored_operation(db, c.id, user.id, "case.cancellation", idempotency_key, request_hash)
     if replay is not None: return replay
     tasks = list(db.scalars(select(Task).where(Task.case_id == c.id)).all())
     apply_cancellation(c, tasks)
@@ -1750,9 +2087,11 @@ def response(case_id: str, body: ResponseInput, idempotency_key: str | None = He
     return output
 
 @app.post("/api/v1/tasks/{task_id}/evidence", status_code=201)
-async def upload_task_evidence(task_id: str, description: str = Form(min_length=1, max_length=1000), file: UploadFile = File(), user: User = Depends(identity), db: Session = Depends(session)):
+def upload_task_evidence(task_id: str, description: str = Form(min_length=1, max_length=1000), file: UploadFile = File(), user: User = Depends(identity), db: Session = Depends(session)):
+    # Plain def: runs in the threadpool (see upload_evidence).
     assigned_task(task_id, user, db)
-    raw = await file.read(MAX_UPLOAD_BYTES + 1)
+    if "\x00" in description: raise HTTPException(422, "Text must not contain NUL characters")
+    raw = file.file.read(MAX_UPLOAD_BYTES + 1)
     try: data, media_type, width, height, digest_value = sanitize_image(raw)
     except InvalidImage as exc: raise HTTPException(422, str(exc)) from exc
     if not description.strip(): raise HTTPException(422, "Description cannot be blank")
@@ -1840,7 +2179,8 @@ def officer_cases(user: User = Depends(identity), db: Session = Depends(session)
 @app.get("/api/v1/officer/tasks")
 def officer_tasks(user: User = Depends(identity), db: Session = Depends(session)):
     officer(user)
-    query = select(Task)
+    # Open work first, newest complaints first, stable within a case (BE-13).
+    query = select(Task).join(Case, Case.id == Task.case_id).order_by(Task.status.in_(OPEN_TASK_EXCLUDED), Case.created_at.desc(), Task.case_id, Task.key)
     if user.role != "admin": query = query.where(Task.assigned_to == user.id)
     return [{"id": t.id, "case_id": t.case_id, "agency": t.agency, "action": t.action, "status": t.status} for t in db.scalars(query.limit(100))]
 
@@ -1853,7 +2193,7 @@ def assign_task(task_id: str, body: AssignmentInput, idempotency_key: str | None
     db.refresh(task)
     if case.status == "CANCELLED" or case.lifecycle_status == "CANCELLED": raise HTTPException(409, "Case is closed")
     request_hash = digest(json.dumps({"task_id": task.id, "officer_id": target.id}, sort_keys=True, separators=(",", ":")))
-    replay = stored_operation(db, user.id, "task.assign", idempotency_key, request_hash)
+    replay = stored_operation(db, case.id, user.id, "task.assign", idempotency_key, request_hash)
     if replay is not None: return replay
     if task.assigned_to == target.id: raise HTTPException(409, "Officer is unchanged")
     previous = task.assigned_to
@@ -1877,7 +2217,7 @@ def acknowledge_task(task_id: str, idempotency_key: str | None = Header(default=
     db.refresh(task)
     if user.role != "admin" and task.assigned_to != user.id: raise HTTPException(404, "Task not found")
     request_hash = digest(json.dumps({"task_id": task.id}, sort_keys=True, separators=(",", ":")))
-    replay = stored_operation(db, user.id, "task.acknowledge", idempotency_key, request_hash)
+    replay = stored_operation(db, case.id, user.id, "task.acknowledge", idempotency_key, request_hash)
     if replay is not None: return replay
     apply_acknowledgement(case, task)
     db.add(Event(case_id=case.id, actor_id=user.id, kind="task.acknowledged", detail="The assigned officer acknowledged this task.", subject_id=task.id))
@@ -1894,7 +2234,7 @@ def task_action(task_id: str, body: ActionInput, idempotency_key: str | None = H
     db.refresh(task)
     if user.role != "admin" and task.assigned_to != user.id: raise HTTPException(404, "Task not found")
     request_hash = digest(json.dumps({"task_id": task.id, "action": body.action, "complete": body.complete}, sort_keys=True, separators=(",", ":")))
-    replay = stored_operation(db, user.id, "task.action", idempotency_key, request_hash)
+    replay = stored_operation(db, case.id, user.id, "task.action", idempotency_key, request_hash)
     if replay is not None: return replay
     apply_task_progress(case, task, body.complete)
     db.add(Event(case_id=task.case_id, actor_id=user.id, kind="task.action", detail=f"{task.action}: {body.action}", subject_id=task.id))
@@ -1925,7 +2265,7 @@ def complete_task(task_id: str, body: TaskCompletion, idempotency_key: str | Non
     note = body.note.strip()
     if not note: raise HTTPException(422, "Note cannot be blank")
     request_hash = digest(json.dumps({"task_id": task.id, "note": note}, ensure_ascii=False, sort_keys=True, separators=(",", ":")))
-    replay = stored_operation(db, user.id, "task.complete", idempotency_key, request_hash)
+    replay = stored_operation(db, case.id, user.id, "task.complete", idempotency_key, request_hash)
     if replay is not None: return replay
     apply_task_progress(case, task, True)
     db.add(Event(case_id=case.id, actor_id=user.id, kind="task.completed", detail=note, subject_id=task.id))
@@ -1955,7 +2295,7 @@ def correct_task_agency(task_id: str, body: AgencyCorrection, idempotency_key: s
     reason = body.reason.strip()
     if not agency or not reason: raise HTTPException(422, "Agency and reason are required")
     request_hash = digest(json.dumps({"task_id": task.id, "agency": agency, "reason": reason}, ensure_ascii=False, sort_keys=True, separators=(",", ":")))
-    replay = stored_operation(db, user.id, "task.agency_correction", idempotency_key, request_hash)
+    replay = stored_operation(db, case.id, user.id, "task.agency_correction", idempotency_key, request_hash)
     if replay is not None: return replay
     if case.status == "CANCELLED" or case.lifecycle_status == "CANCELLED" or task.status == "CANCELLED":
         raise HTTPException(409, "Case is closed")
@@ -1983,7 +2323,7 @@ def reopen_task(task_id: str, body: ReasonInput, idempotency_key: str | None = H
     if user.role != "admin" and task.assigned_to != user.id: raise HTTPException(404, "Task not found")
     if not body.reason.strip(): raise HTTPException(422, "Reason cannot be blank")
     request_hash = digest(json.dumps({"task_id": task.id, "reason": body.reason}, ensure_ascii=False, sort_keys=True, separators=(",", ":")))
-    replay = stored_operation(db, user.id, "task.reopen", idempotency_key, request_hash)
+    replay = stored_operation(db, case.id, user.id, "task.reopen", idempotency_key, request_hash)
     if replay is not None: return replay
     predecessor_incomplete = False
     if task.depends_on:
@@ -2019,8 +2359,8 @@ def resolution_history(case_id: str, user: User = Depends(identity), db: Session
 @app.post("/api/v1/cases/{case_id}/feedback")
 def confirm_resolution(case_id: str, body: Feedback, idempotency_key: str | None = Header(default=None, min_length=1, max_length=128), user: User = Depends(identity), db: Session = Depends(session)):
     c = own_case(case_id, user, db, lock=True)
-    request_hash = digest(json.dumps({"comment": body.comment, "assessment_version": body.assessment_version}, sort_keys=True, separators=(",", ":")))
-    replay = stored_operation(db, user.id, "case.confirmation", idempotency_key, request_hash)
+    request_hash = digest(json.dumps({"case_id": c.id, "comment": body.comment, "assessment_version": body.assessment_version}, sort_keys=True, separators=(",", ":")))
+    replay = stored_operation(db, c.id, user.id, "case.confirmation", idempotency_key, request_hash)
     if replay is not None: return replay
     assessment = reviewed_assessment(c, body, db, {"AWAITING_CITIZEN_VERIFICATION"})
     db.add(CitizenFeedback(case_id=c.id, assessment_id=assessment.id, citizen_id=user.id, decision="CONFIRMED", comment=body.comment))
@@ -2054,7 +2394,8 @@ def escalation(case_id: str, idempotency_key: str = Header(min_length=1, max_len
     content += "\n\nNo official destination or procedure is verified. This draft has not been sent."
     manifest = {"schema_version": 1, "case_id": c.id, "issue_ids": [issue.id], "event_ids": sorted(e.id for e in events), "task_ids": sorted(t.id for t in tasks), "assessment_ids": sorted(a.id for a in assessments), "response_ids": sorted({a.response_id for a in assessments}), "citizen_evidence_ids": sorted(e.id for e in citizen_evidence), "task_evidence_ids": sorted(e.id for e in task_evidence)}
     dossier = Escalation(case_id=c.id, owner_id=user.id, content=content, creation_key=idempotency_key, source_manifest=manifest)
-    db.add(dossier); c.status = "ESCALATION_DRAFTED"
+    db.add(dossier); db.flush()  # assign dossier.id before the outbox payload references it
+    c.status = "ESCALATION_DRAFTED"
     db.add(Event(case_id=c.id, actor_id=user.id, kind="escalation.drafted", detail="Draft created; not sent to any authority."))
     notify_assignees(db, "escalation.drafted", c.id, dossier_id=dossier.id)
     db.commit()
@@ -2094,16 +2435,16 @@ def prepare_escalation_export(escalation_id: str, user: User, db: Session, expor
     db.commit()
     return output
 
-@app.get("/api/v1/escalations/{escalation_id}/export", response_class=PlainTextResponse)
+@app.post("/api/v1/escalations/{escalation_id}/export", response_class=PlainTextResponse)
 def export_escalation(escalation_id: str, user: User = Depends(identity), db: Session = Depends(session)):
     output = prepare_escalation_export(escalation_id, user, db, "text")
     return PlainTextResponse(output["content"], headers={"Cache-Control": "private, no-store"})
 
-@app.get("/api/v1/escalations/{escalation_id}/export.json")
+@app.post("/api/v1/escalations/{escalation_id}/export.json")
 def export_escalation_json(escalation_id: str, user: User = Depends(identity), db: Session = Depends(session)):
     return JSONResponse(prepare_escalation_export(escalation_id, user, db, "json"), headers={"Cache-Control": "private, no-store"})
 
-@app.get("/api/v1/escalations/{escalation_id}/export.pdf")
+@app.post("/api/v1/escalations/{escalation_id}/export.pdf")
 def export_escalation_pdf(escalation_id: str, user: User = Depends(identity), db: Session = Depends(session)):
     d = owned_escalation(escalation_id, user, db)
     content_hash = escalation_hash(d)
@@ -2189,7 +2530,9 @@ def case_rti_sources(case: Case, db: Session):
 
 @app.get("/api/v1/cases/{case_id}/rti/packet")
 def rti_case_packet(case_id: str, user: User = Depends(identity), db: Session = Depends(session)):
-    case = own_case(case_id, user, db)
+    return case_rti_packet_view(own_case(case_id, user, db), db)
+
+def case_rti_packet_view(case: Case, db: Session) -> dict:
     if case.status not in {"DISPUTED", "ESCALATION_DRAFTED"}:
         raise HTTPException(409, "RTI packet is available after a disputed response")
     issue, events, tasks, assessments = case_rti_sources(case, db)
@@ -2214,8 +2557,8 @@ def rti_portal_handoff(case_id: str, body: RtiHandoffInput, idempotency_key: str
     require_consent(user.id, "EXTERNAL_RTI_PORTAL_HANDOFF", db)
     if case.status not in {"DISPUTED", "ESCALATION_DRAFTED"}:
         raise HTTPException(409, "RTI portal handoff is available after a disputed response")
-    request_hash = digest(json.dumps({"confirm_open_portal": body.confirm_open_portal, "understand_not_filed": body.understand_not_filed}, ensure_ascii=False, sort_keys=True, separators=(",", ":")))
-    cached = stored_operation(db, user.id, "rti.portal_handoff", idempotency_key, request_hash)
+    request_hash = digest(json.dumps({"case_id": case.id, "confirm_open_portal": body.confirm_open_portal, "understand_not_filed": body.understand_not_filed}, ensure_ascii=False, sort_keys=True, separators=(",", ":")))
+    cached = stored_operation(db, case.id, user.id, "rti.portal_handoff", idempotency_key, request_hash)
     if cached is not None:
         return cached
     caps = rti_capabilities()

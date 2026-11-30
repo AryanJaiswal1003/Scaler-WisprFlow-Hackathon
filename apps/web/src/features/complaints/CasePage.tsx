@@ -1,8 +1,10 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query"
-import { useEffect, useState } from "react"
+import { lazy, Suspense, useEffect, useState } from "react"
 import { useTranslation } from "react-i18next"
-import { Link, useParams } from "react-router-dom"
+import { Link, useLocation, useParams } from "react-router-dom"
 import { useAuth } from "../../auth"
+import { SpeakOnce, When } from "../../components/civic"
+import { useVoiceReplies } from "../report/voiceFirst"
 import { codeLabel, control, eventLabel, textValue } from "../../components/form"
 import { Button, CaptureList, DecisionLine, DimensionList, EmptyState, Field, Notice, PrivateImage, ResponsibilityList, RuleTrace, StatusLine, Surface } from "../../components/ui"
 import type { Assessment, Capabilities, CaseDetail, CitizenDecision, DirectoryEntry, Escalation, EscalationSummary, EvidenceMeta, Related, Resolution, ResolutionChecks, ResolutionVersion, RoutingTask, TimelineEvent } from "../../domain"
@@ -12,7 +14,10 @@ import { useLiveEvents } from "../../services/live"
 import { DependencyView } from "../graph/DependencyView"
 import { LocationMap, PointPicker } from "../map/MapPage"
 import { AssessmentView } from "../report/ReportPage"
-import { RtiAgentPanel } from "../rti/RtiAgentPanel"
+import { CitizenSummary } from "./CitizenSummary"
+
+// CopilotKit (and its markdown/diagram dependencies) only loads when the RTI agent is configured.
+const RtiAgentPanel = lazy(() => import("../rti/RtiAgentPanel").then((module) => ({ default: module.RtiAgentPanel })))
 
 function failure(error: unknown, fallback: string) {
   return error instanceof ApiError ? error.message || fallback : fallback
@@ -21,10 +26,12 @@ function failure(error: unknown, fallback: string) {
 export function CasePage({ desk }: { desk: "citizen" | "officer" }) {
   const { caseId = "" } = useParams()
   const { t } = useTranslation()
+  // Arriving straight from "Yes, send my complaint": say thank you like a person would.
+  const justSent = Boolean((useLocation().state as { justSent?: boolean } | null)?.justSent)
+  const [voiceOn] = useVoiceReplies()
   const queryClient = useQueryClient()
   const principal = useAuth((state) => state.principal)
   const [error, setError] = useState("")
-  const [comment, setComment] = useState("")
   const [action, setAction] = useState("")
   const [response, setResponse] = useState("")
   const [outcome, setOutcome] = useState<"" | "OPEN" | "ADMINISTRATIVELY_CLOSED">("")
@@ -68,15 +75,6 @@ export function CasePage({ desk }: { desk: "citizen" | "officer" }) {
   useLiveEvents(record.isSuccess && capabilities.data?.events.sse ? `/api/v1/cases/${caseId}/events/stream` : null, (name) => {
     if (name === "case.activity") void reload()
   })
-  async function decide(path: "feedback" | "dispute") {
-    if (!resolution.data) return
-    setError("")
-    try {
-      await api(`/api/v1/cases/${caseId}/${path}`, { method: "POST", body: JSON.stringify({ comment, assessment_version: resolution.data.version }) })
-      setComment("")
-      await reload()
-    } catch (caught) { setError(failure(caught, t("conflict"))) }
-  }
   async function completeTask(taskId: string) {
     setError("")
     try {
@@ -156,12 +154,14 @@ export function CasePage({ desk }: { desk: "citizen" | "officer" }) {
     latestDecision ? `${t("recordedDecisions")}: ${t("version")} ${latestDecision.assessment_version} · ${textValue(t, latestDecision.decision)} — ${latestDecision.comment}` : "",
     `${t("unresolvedTasks")}: ${openTasks.length === 0 ? t("no") : openTasks.map((task) => [task.action, task.agency].filter(Boolean).join(" · ")).join(" ")}`,
   ].filter(Boolean).join(" ")
-  return (
-    <div className="grid min-w-0 gap-8">
-      <p><Link to={back}>{t("back")}</Link></p>
+  const citizen = desk === "citizen"
+  const escalating = data.status === "DISPUTED" || data.status === "ESCALATION_DRAFTED"
+  const fullRecord = (
+    <>
+      {citizen ? null : <p><Link to={back}>{t("back")}</Link></p>}
       <Surface className="grid gap-4 p-5 sm:p-6">
         <header>
-          <h1 className="serif break-words text-4xl text-navy">{data.description}</h1>
+          {citizen ? <h2 className="type-section break-words text-plum">{t("caseStatus")}</h2> : <h1 className="serif break-words text-4xl text-navy">{data.description}</h1>}
           <p className="mt-2"><StatusLine code={data.status} officer={desk === "officer"} /> · {data.external_submission ? "" : t("notSent")}</p>
           <p className="mt-3 max-w-2xl text-muted">{t("closedAdmin")}</p>
         </header>
@@ -292,18 +292,8 @@ export function CasePage({ desk }: { desk: "citizen" | "officer" }) {
           </div>
         ) : resolution.isError ? <p>{t("unavailable")}</p> : resolution.isPending ? <p>{t("loading")}</p> : <p>{t("noResolution")}</p>}
         <h3 className="serif text-2xl">{t("recordedDecisions")}</h3>
-        <ol className="grid gap-3">{(feedback.data ?? []).map((item) => <li key={item.id}><time dateTime={item.created_at}>{new Date(item.created_at).toLocaleString()}</time><p>{t("version")} {item.assessment_version}: <StatusLine code={item.decision} /></p><p>{item.comment}</p></li>)}</ol>
+        <ol className="grid gap-3">{(feedback.data ?? []).map((item) => <li key={item.id}><When value={item.created_at} /><p>{t("version")} {item.assessment_version}: <StatusLine code={item.decision} /></p><p>{item.comment}</p></li>)}</ol>
         {feedback.data?.length === 0 ? <p>{t("noDecisions")}</p> : null}
-        {desk === "citizen" && data.status === "AWAITING_CITIZEN_VERIFICATION" && resolution.data ? (
-          <form className="grid gap-3" onSubmit={(event) => event.preventDefault()}>
-            <h3 className="serif text-2xl">{t("citizenNext")}</h3>
-            <Field label={t("yourComment")}><textarea className={`${control} min-h-24 py-2`} value={comment} onChange={(event) => setComment(event.target.value)} /></Field>
-            <div className="flex flex-wrap gap-3">
-              <Button type="button" disabled={!comment.trim()} onClick={() => void decide("feedback")}>{t("issueResolved")}</Button>
-              <Button type="button" tone="quiet" disabled={!comment.trim()} onClick={() => void decide("dispute")}>{t("issueRemains")}</Button>
-            </div>
-          </form>
-        ) : null}
         <details className="rounded-2xl border border-line bg-elevated px-4 py-3" open={resolutionHistoryExpanded} onToggle={(event) => setResolutionHistoryExpanded(event.currentTarget.open)}>
           <summary className="cursor-pointer font-semibold text-navy">{t("history")} ({history.data?.length ?? 0})</summary>
           {resolutionHistoryExpanded ? <ol className="mt-3 grid gap-3">{(history.data ?? []).map((item) => {
@@ -312,7 +302,7 @@ export function CasePage({ desk }: { desk: "citizen" | "officer" }) {
               <li key={item.id} className="grid gap-1 border border-line bg-white px-3 py-2">
                 <p>{t("version")} {item.version}: <StatusLine code={item.outcome} officer={desk === "officer"} /></p>
                 {item.official_response ? <blockquote className="border-l-4 border-navy pl-3">{item.official_response}</blockquote> : null}
-                <time dateTime={item.created_at}>{new Date(item.created_at).toLocaleString()}</time>
+                <When value={item.created_at} />
                 <SnapshotTrace rulesVersion={item.rules_version} sourceHash={item.source_hash} />
                 <p>{item.explanation}</p>
                 {item.checks ? <CheckSummary checks={item.checks} tasks={data.tasks} work={data.work_evidence ?? []} citizenEvidence={data.evidence_ids ?? []} events={timeline.data ?? []} /> : null}
@@ -324,7 +314,7 @@ export function CasePage({ desk }: { desk: "citizen" | "officer" }) {
       </Surface>
       {desk === "citizen" ? (
         <>
-          <RtiAgentPanel caseId={caseId} canFile={data.status === "DISPUTED" || data.status === "ESCALATION_DRAFTED"} portal={capabilities.data?.rti} onDone={reload} />
+          {capabilities.data?.rti?.available && capabilities.data.rti.agui?.available ? <Suspense fallback={null}><RtiAgentPanel caseId={caseId} canFile={data.status === "DISPUTED" || data.status === "ESCALATION_DRAFTED"} portal={capabilities.data.rti} onDone={reload} /></Suspense> : null}
           <EscalationPanel caseId={caseId} canCreate={data.status === "DISPUTED"} tasks={data.tasks} reasons={data.routing_snapshot?.dependencies} dimensions={data.dimensions} decision={feedback.data?.at(-1)} dossier={dossier.data} history={history.isSuccess ? history.data ?? [] : null} names={sourceNames(t, data, history.data ?? [], timeline.data ?? [])} events={timeline.data ?? []} onCreated={(id) => { setDossierId(id); setContent(null) }} onReload={async () => { await reload(); if (activeDossier) await queryClient.invalidateQueries({ queryKey: ["dossier", activeDossier] }) }} content={content ?? dossier.data?.content ?? ""} setContent={setContent} />
         </>
       ) : null}
@@ -334,6 +324,26 @@ export function CasePage({ desk }: { desk: "citizen" | "officer" }) {
           {timelineExpanded ? <ol className="mt-3">{(timeline.data ?? []).map((item, index) => <TimelineEntry key={`${item.created_at}-${index}`} item={item} tasks={data.tasks} work={data.work_evidence ?? []} officer={desk === "officer"} />)}</ol> : null}
         </details>
       )}
+    </>
+  )
+  if (!citizen) return <div className="grid min-w-0 gap-8">{fullRecord}<Notice>{error}</Notice></div>
+  return (
+    <div className="grid min-w-0 gap-8">
+      {justSent ? (
+        <section className="dusk-deep grain grid gap-1 rounded-civic-xl p-5 text-white shadow-civic-md" role="status" aria-labelledby="thanks-title">
+          <SpeakOnce text={`${t("c_thanksSentTitle")}. ${t("c_thanksSent")}`} turnKey={caseId} enabled={voiceOn} />
+          <h2 id="thanks-title" className="type-card">{t("c_thanksSentTitle")}</h2>
+          <p className="text-[1.0625rem] leading-relaxed text-white/90">{t("c_thanksSent")}</p>
+        </section>
+      ) : null}
+      <CitizenSummary data={data} resolution={resolution.data} onDecided={reload} />
+      <details className="group min-w-0 rounded-civic-xl border border-line bg-surface/60 p-4 sm:p-5" open={escalating || undefined}>
+        <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 font-semibold text-ink marker:content-none [&::-webkit-details-marker]:hidden">
+          <span className="type-card text-plum">{t("c_fullRecord")}</span>
+          <span className="rounded-full bg-secondary px-3 py-1 text-sm text-muted group-open:hidden">+</span>
+        </summary>
+        <div className="mt-5 grid min-w-0 gap-8">{fullRecord}</div>
+      </details>
       <Notice>{error}</Notice>
     </div>
   )
@@ -480,7 +490,7 @@ function TimelineEntry({ item, tasks, work, officer }: { item: TimelineEvent; ta
       <div className="flex min-w-0 gap-3">
         <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-[#f3f4f6] text-sm font-semibold" aria-hidden="true">{label.slice(0, 1)}</span>
         <div className="min-w-0 flex-1">
-          <p className="text-sm"><span className="font-semibold">{label}</span> <span className="text-muted">· <time dateTime={item.created_at}>{new Date(item.created_at).toLocaleString()}</time></span></p>
+          <p className="text-sm"><span className="font-semibold">{label}</span> <span className="text-muted">· <When value={item.created_at} /></span></p>
           {assigned.length > 0 || photos.length > 0 ? null : <p className="mt-2">{prepared ? t("sentFalse") : item.detail}</p>}
           {replies.length > 0 ? (
             <ul className="mt-3 grid gap-2 border-l-2 border-line pl-3">
@@ -754,13 +764,13 @@ function EscalationPanel({ caseId, canCreate, tasks, reasons, dimensions, decisi
   async function download() {
     if (!dossier) return
     try {
-      saveFile(new Blob([await apiText(`/api/v1/escalations/${dossier.id}/export`)], { type: "text/plain" }), `nagarsuno-${dossier.id}.txt`)
+      saveFile(new Blob([await apiText(`/api/v1/escalations/${dossier.id}/export`, { method: "POST" })], { type: "text/plain" }), `nagarsuno-${dossier.id}.txt`)
     } catch (caught) { setError(failure(caught, t("exportFailed"))) }
   }
   async function downloadJson() {
     if (!dossier) return
     try {
-      const record = await api<unknown>(`/api/v1/escalations/${dossier.id}/export.json`)
+      const record = await api<unknown>(`/api/v1/escalations/${dossier.id}/export.json`, { method: "POST" })
       saveFile(new Blob([JSON.stringify(record, null, 2)], { type: "application/json" }), `nagarsuno-${dossier.id}.json`)
     } catch (caught) { setError(failure(caught, t("exportFailed"))) }
   }
@@ -775,7 +785,7 @@ function EscalationPanel({ caseId, canCreate, tasks, reasons, dimensions, decisi
   async function downloadPdf() {
     if (!dossier) return
     try {
-      saveFile(await apiBlob(`/api/v1/escalations/${dossier.id}/export.pdf`), "nagarsuno-escalation.pdf")
+      saveFile(await apiBlob(`/api/v1/escalations/${dossier.id}/export.pdf`, { method: "POST" }), "nagarsuno-escalation.pdf")
     } catch (caught) { setError(failure(caught, t("exportFailed"))) }
   }
   return (

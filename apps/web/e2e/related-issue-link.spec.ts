@@ -54,6 +54,12 @@ test("citizen explicitly links a related report without merging complaints", asy
   }, session.refresh_token)
   await page.goto(`/app/complaints/${second.id}`)
 
+  await expect(page.getByRole("heading", { name: "Second citizen report for the same open pothole at the crossing", level: 1 })).toBeVisible({ timeout: 30_000 })
+  // The detailed record (including nearby reports) sits behind a disclosure for an open case.
+  const fullRecord = page.locator("details").filter({ has: page.locator("summary", { hasText: "Full record and history" }) })
+  await expect(fullRecord).not.toHaveAttribute("open")
+  await expect(page.getByRole("heading", { name: "Nearby reports" })).toBeHidden()
+  await fullRecord.locator("summary").first().click()
   await expect(page.getByRole("heading", { name: "Nearby reports" })).toBeVisible({ timeout: 30_000 })
   await page.locator("summary").filter({ hasText: /^Nearby reports/ }).click()
   await expect(page.getByText("Nearby, same category").first()).toBeVisible()
@@ -61,4 +67,12 @@ test("citizen explicitly links a related report without merging complaints", asy
   await page.getByRole("button", { name: "Record this as the same issue" }).first().click()
   await expect(page.getByText("Issue link recorded. The reports were not merged.")).toBeVisible({ timeout: 30_000 })
   await expect(page.getByText("Reports are not merged.").first()).toBeVisible()
+  // Both complaints still exist as separate records on the server.
+  const cases = await page.request.get(`${apiBase}/api/v1/cases`, { headers })
+  expect(cases.status()).toBe(200)
+  const descriptions = ((await cases.json()) as { description: string }[]).map((item) => item.description)
+  expect(descriptions).toEqual(expect.arrayContaining([
+    "First report for the same open pothole at the crossing",
+    "Second citizen report for the same open pothole at the crossing",
+  ]))
 })
