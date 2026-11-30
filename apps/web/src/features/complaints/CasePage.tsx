@@ -209,7 +209,12 @@ export function CasePage({ desk }: { desk: "citizen" | "officer" }) {
           <h2 className="serif text-3xl">{t("recordAction")}</h2>
           {feedback.data?.at(-1) ? <p>{t("recordedDecisions")}: {t("version")} {feedback.data.at(-1)?.assessment_version} · <StatusLine code={feedback.data.at(-1)?.decision} /> — {feedback.data.at(-1)?.comment}</p> : null}
           <Field label={t("actionText")}><textarea className={`${control} min-h-24 py-2`} value={action} onChange={(event) => setAction(event.target.value)} /></Field>
-          {data.tasks.filter((task) => principal?.role === "admin" || task.assigned_to === principal?.id).map((task) => {
+          {data.tasks.filter((task) => {
+            if (!principal) return false
+            if (principal.role === "admin") return true
+            if (task.assigned_to === principal.id) return true
+            return principal.role === "officer" && Boolean(principal.is_demo) && !task.assigned_to
+          }).map((task) => {
             const caseClosed = data.dimensions?.lifecycle === "CLOSED" || data.dimensions?.lifecycle === "CANCELLED" || data.status === "CANCELLED" || data.status === "RESOLVED"
             const taskClosed = task.status === "COMPLETED" || task.status === "CANCELLED" || task.status === "BLOCKED_BY_DEPENDENCY" || caseClosed
             const canAcknowledge = task.status === "READY" && !caseClosed

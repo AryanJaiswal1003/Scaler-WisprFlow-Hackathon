@@ -1,4 +1,4 @@
-export type Principal = { id: string; email: string; role: string }
+export type Principal = { id: string; email: string; role: string; is_demo?: boolean; demo_group_id?: string | null }
 export type VoiceProvider = "deepgram" | "wispr_flow"
 
 export type Capabilities = {

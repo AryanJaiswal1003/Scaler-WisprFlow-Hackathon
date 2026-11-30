@@ -777,7 +777,8 @@ def revoke_other_sessions(user: User = Depends(identity), credentials: HTTPAutho
     db.commit()
 
 @app.get("/api/v1/users/me")
-def me(user: User = Depends(identity)): return {"id": user.id, "email": user.email, "role": user.role}
+def me(user: User = Depends(identity)):
+    return {"id": user.id, "email": user.email, "role": user.role, "is_demo": user.is_demo, "demo_group_id": user.demo_group_id}
 
 @app.delete("/api/v1/users/me", status_code=202)
 def delete_account(user: User = Depends(identity), db: Session = Depends(session)):
