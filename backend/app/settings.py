@@ -7,3 +7,9 @@ import os
 
 def is_development() -> bool:
     return os.getenv("APP_ENV", "").strip().lower() == "development"
+
+
+def demo_login_enabled() -> bool:
+    """Enable demo entrypoints (hackathon-friendly) only when explicitly allowed."""
+    flag = os.getenv("NAGARSUNO_DEMO_LOGIN", "").strip().lower()
+    return is_development() or flag in {"1", "true", "yes", "on"}

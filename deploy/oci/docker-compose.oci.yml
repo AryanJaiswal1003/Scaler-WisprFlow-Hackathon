@@ -22,7 +22,10 @@ services:
     restart: unless-stopped
 
   database:
-    image: postgis/postgis:16-3.7
+    build:
+      context: ./postgis
+      dockerfile: Dockerfile
+    image: nagarsuno-postgis:16
     restart: unless-stopped
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-nagarsuno}
@@ -30,30 +33,6 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
     volumes:
       - database_data:/var/lib/postgresql/data
-
-  objectstore:
-    image: quay.io/minio/minio:RELEASE.2025-04-22T22-12-26Z
-    restart: unless-stopped
-    command: ["server", "/data", "--address", ":9000", "--console-address", ":9001"]
-    environment:
-      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-nagarsuno-local}
-      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?set MINIO_ROOT_PASSWORD}
-    volumes:
-      - object_store_data:/data
-
-  storage-init:
-    build:
-      context: ../..
-      dockerfile: backend/Dockerfile
-    command: ["python", "-m", "app.init_storage"]
-    environment:
-      NAGARSUNO_S3_ENDPOINT: http://objectstore:9000
-      NAGARSUNO_S3_BUCKET: ${NAGARSUNO_S3_BUCKET:-nagarsuno-private}
-      NAGARSUNO_S3_ACCESS_KEY: ${MINIO_ROOT_USER:-nagarsuno-local}
-      NAGARSUNO_S3_SECRET_KEY: ${MINIO_ROOT_PASSWORD:?set MINIO_ROOT_PASSWORD}
-    depends_on:
-      objectstore:
-        condition: service_started
 
   api:
     build:
@@ -63,7 +42,8 @@ services:
     environment:
       APP_ENV: production
       JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET}
-      DATABASE_URL: postgresql+psycopg://$${POSTGRES_USER:-nagarsuno}:$${POSTGRES_PASSWORD}@database:5432/$${POSTGRES_DB:-nagarsuno}
+      NAGARSUNO_DEMO_LOGIN: ${NAGARSUNO_DEMO_LOGIN:-1}
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-nagarsuno}:${POSTGRES_PASSWORD}@database:5432/${POSTGRES_DB:-nagarsuno}
       CELERY_BROKER_URL: redis://redis:6379/0
 
       # Optional external providers (configure only if you have keys)
@@ -84,13 +64,8 @@ services:
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
       GEMINI_VISION_MODEL: ${GEMINI_VISION_MODEL:-}
 
-      # Evidence storage (MinIO on the same VM by default)
-      NAGARSUNO_EVIDENCE_STORAGE: s3
-      NAGARSUNO_S3_ENDPOINT: http://objectstore:9000
-      NAGARSUNO_S3_REGION: ${NAGARSUNO_S3_REGION:-}
-      NAGARSUNO_S3_BUCKET: ${NAGARSUNO_S3_BUCKET:-nagarsuno-private}
-      NAGARSUNO_S3_ACCESS_KEY: ${MINIO_ROOT_USER:-nagarsuno-local}
-      NAGARSUNO_S3_SECRET_KEY: ${MINIO_ROOT_PASSWORD:?set MINIO_ROOT_PASSWORD}
+      # Evidence storage (persistent): store private evidence bytes in Postgres.
+      NAGARSUNO_EVIDENCE_STORAGE: database
 
       # Optional external submission destination
       NAGARSUNO_ESCALATION_SUBMISSION_URL: ${NAGARSUNO_ESCALATION_SUBMISSION_URL:-}
@@ -100,8 +75,6 @@ services:
         condition: service_started
       redis:
         condition: service_started
-      storage-init:
-        condition: service_completed_successfully
 
   worker:
     build:
@@ -112,7 +85,7 @@ services:
     environment:
       APP_ENV: production
       JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET}
-      DATABASE_URL: postgresql+psycopg://$${POSTGRES_USER:-nagarsuno}:$${POSTGRES_PASSWORD}@database:5432/$${POSTGRES_DB:-nagarsuno}
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-nagarsuno}:${POSTGRES_PASSWORD}@database:5432/${POSTGRES_DB:-nagarsuno}
       CELERY_BROKER_URL: redis://redis:6379/0
       DEEPGRAM_API_KEY: ${DEEPGRAM_API_KEY:-}
       DEEPGRAM_MODEL: ${DEEPGRAM_MODEL:-nova-3}
@@ -128,12 +101,7 @@ services:
       FOUNDRY_VISION_MODEL: ${FOUNDRY_VISION_MODEL:-}
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
       GEMINI_VISION_MODEL: ${GEMINI_VISION_MODEL:-}
-      NAGARSUNO_EVIDENCE_STORAGE: s3
-      NAGARSUNO_S3_ENDPOINT: http://objectstore:9000
-      NAGARSUNO_S3_REGION: ${NAGARSUNO_S3_REGION:-}
-      NAGARSUNO_S3_BUCKET: ${NAGARSUNO_S3_BUCKET:-nagarsuno-private}
-      NAGARSUNO_S3_ACCESS_KEY: ${MINIO_ROOT_USER:-nagarsuno-local}
-      NAGARSUNO_S3_SECRET_KEY: ${MINIO_ROOT_PASSWORD:?set MINIO_ROOT_PASSWORD}
+      NAGARSUNO_EVIDENCE_STORAGE: database
       NAGARSUNO_ESCALATION_SUBMISSION_URL: ${NAGARSUNO_ESCALATION_SUBMISSION_URL:-}
       NAGARSUNO_ESCALATION_SUBMISSION_TOKEN: ${NAGARSUNO_ESCALATION_SUBMISSION_TOKEN:-}
     depends_on:
@@ -151,7 +119,6 @@ services:
 
 volumes:
   database_data:
-  object_store_data:
   caddy_data:
   caddy_config:
 

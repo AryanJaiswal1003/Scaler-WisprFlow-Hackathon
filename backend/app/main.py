@@ -21,7 +21,7 @@ from pydantic import BaseModel, Field, field_validator, model_validator
 from sqlalchemy import delete, func, or_, select, text, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
-from .settings import is_development
+from .settings import demo_login_enabled, is_development
 from .db import session, SessionLocal
 from .domain import route
 from .models import AccountDeletion, ApprovalWorkflow, AuthSession, Case, CitizenFeedback, ConsentRecord, Conversation, ConversationDeletion, ConversationMessage, ConversationTurn, Draft, EmbeddingRecord, Escalation, EscalationExport, Event, Evidence, EvidenceAssessment, Issue, IssueLink, LoginAttempt, MemoryRecord, RetiredRefreshToken, Notification, OfficialResponse, OutboxEvent, PhotoDescription, ProcessingJob, ResolutionAssessment, ResponseEvidence, StoredObject, Task, TaskEvidence, User, UserPreferences, VoiceSession, VoiceTurn
@@ -637,7 +637,7 @@ def system_capabilities():
     from .map_defaults import map_capabilities
     submission = external_submission_capabilities()
     routing = published_rules()
-    return {"schema_version": 1, "intake": {"languages": list(SUPPORTED_INTAKE_LANGUAGES), "categories": sorted(CATEGORIES), "location_sources": ["user_selected", "gps", "geocoder", "manual"], "preference_languages": list(get_args(PreferencesInput.model_fields["language"].annotation)), "communication": list(get_args(PreferencesInput.model_fields["communication"].annotation))}, "evidence": {"media_types": list(EVIDENCE_MEDIA_TYPES), "max_bytes": MAX_UPLOAD_BYTES}, "voice": voice_capabilities(), "vision": {"keyless_available": True, "gemini_configured": gemini_configured(), "live_verified": False}, "semantic_matching": semantic_capabilities(), "routing": {"mode": routing["mode"], "ruleset_id": routing["ruleset_id"], "rules_version": routing["rules_version"], "jurisdiction": routing["jurisdiction"], "jurisdiction_verified": routing["jurisdiction_verified"], "rules_published": True, "source_count": len(routing["sources"]), "limitations": routing["limitations"]}, "events": {"transport": "notification_poll", "sse": True, "sse_scope": "notifications_and_case_activity", "notification_types": sorted(MESSAGES)}, "jobs": {"active": ["QUEUED", "RUNNING"], "terminal": ["SUCCEEDED", "CANCELLED", "UNKNOWN"]}, "maps": map_capabilities(), "rti": rti_capabilities(), "submission": submission, "external_submission": submission["available"], "auth": {"demo_login": is_development(), "access_token_seconds": 900, "refresh_transport": "response_body"}}
+    return {"schema_version": 1, "intake": {"languages": list(SUPPORTED_INTAKE_LANGUAGES), "categories": sorted(CATEGORIES), "location_sources": ["user_selected", "gps", "geocoder", "manual"], "preference_languages": list(get_args(PreferencesInput.model_fields["language"].annotation)), "communication": list(get_args(PreferencesInput.model_fields["communication"].annotation))}, "evidence": {"media_types": list(EVIDENCE_MEDIA_TYPES), "max_bytes": MAX_UPLOAD_BYTES}, "voice": voice_capabilities(), "vision": {"keyless_available": True, "gemini_configured": gemini_configured(), "live_verified": False}, "semantic_matching": semantic_capabilities(), "routing": {"mode": routing["mode"], "ruleset_id": routing["ruleset_id"], "rules_version": routing["rules_version"], "jurisdiction": routing["jurisdiction"], "jurisdiction_verified": routing["jurisdiction_verified"], "rules_published": True, "source_count": len(routing["sources"]), "limitations": routing["limitations"]}, "events": {"transport": "notification_poll", "sse": True, "sse_scope": "notifications_and_case_activity", "notification_types": sorted(MESSAGES)}, "jobs": {"active": ["QUEUED", "RUNNING"], "terminal": ["SUCCEEDED", "CANCELLED", "UNKNOWN"]}, "maps": map_capabilities(), "rti": rti_capabilities(), "submission": submission, "external_submission": submission["available"], "auth": {"demo_login": demo_login_enabled(), "access_token_seconds": 900, "refresh_transport": "response_body"}}
 
 def ensure_demo_user(persona: str, db: Session) -> User:
     email = DEMO_ACCOUNTS[persona]
@@ -650,7 +650,7 @@ def ensure_demo_user(persona: str, db: Session) -> User:
 
 @app.post("/api/v1/auth/demo")
 def demo_login(body: DemoLogin, db: Session = Depends(session)):
-    if not is_development(): raise HTTPException(404, "Not found")
+    if not demo_login_enabled(): raise HTTPException(404, "Not found")
     for persona in DEMO_ACCOUNTS: ensure_demo_user(persona, db)
     user = ensure_demo_user(body.persona, db)
     refresh_token = secrets.token_urlsafe(48)
