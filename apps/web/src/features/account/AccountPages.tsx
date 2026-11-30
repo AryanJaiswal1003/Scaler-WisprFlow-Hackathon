@@ -86,12 +86,12 @@ export function Landing() {
       </header>
       <main id="content" className="mx-auto grid w-full max-w-6xl gap-10 px-4 pb-16 sm:px-6">
         <section className="dusk-gradient grain relative overflow-hidden rounded-[2.25rem] px-5 pb-6 pt-12 shadow-civic-lg sm:px-12 sm:pb-12 sm:pt-20">
-          <div className="rise max-w-3xl">
+          <div className="rise mx-auto max-w-4xl text-center">
             <p className="type-eyebrow text-[#f6dcc0]">{t("c_heroEyebrow")}</p>
             <h1 className="type-hero mt-4 text-[#fff6ec]">{t("c_heroTitle")}</h1>
-            <p className="type-lead mt-5 max-w-2xl text-[#fbe9da]">{t("c_heroLead")}</p>
+            <p className="type-lead mx-auto mt-5 max-w-3xl text-[#fbe9da]">{t("c_heroLead")}</p>
           </div>
-          <div className="glass rise mt-10 max-w-3xl rounded-[2rem] p-3 shadow-civic-lg sm:p-4" style={{ animationDelay: "120ms" }}>
+          <div className="glass rise mx-auto mt-10 max-w-4xl rounded-[2rem] p-3 shadow-civic-lg sm:p-4" style={{ animationDelay: "120ms" }}>
             <VoiceComposer
               value={text}
               onChange={setText}
@@ -108,7 +108,7 @@ export function Landing() {
               onPhoto={imageAccept ? () => photoInput.current?.click() : undefined}
             />
             <input ref={photoInput} className="sr-only" type="file" accept={imageAccept} capture="environment" tabIndex={-1} aria-hidden="true" onChange={(event) => void attach(event.target.files?.[0] ?? null)} />
-            <div className="mt-3 flex flex-wrap items-center gap-2 px-1">
+            <div className="mt-4 flex flex-wrap items-center justify-center gap-2 px-1 text-center">
               <span className="text-sm font-semibold text-muted">{t("c_examples")}:</span>
               {[t("c_example1"), t("c_example2"), t("c_example3")].map((example) => (
                 <PromptSuggestion key={example} size="sm" className="h-auto min-h-9 whitespace-normal border-line bg-surface/70 px-3.5 py-1.5 text-left text-sm font-normal text-ink hover:bg-peach" onClick={() => setText(example)}>
@@ -117,13 +117,13 @@ export function Landing() {
               ))}
             </div>
           </div>
-          <div className="mt-6 flex flex-wrap items-center gap-3">
+          <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
             {principal?.role === "citizen" ? <Link className="inline-flex min-h-12 items-center gap-2 rounded-full bg-[#fff6ec] px-6 font-semibold text-plum" to="/app">{t("c_myComplaints")}<ArrowRight className="size-5" aria-hidden="true" /></Link> : null}
             {principal?.role && principal.role !== "citizen" ? <Link className="inline-flex min-h-12 items-center gap-2 rounded-full bg-[#fff6ec] px-6 font-semibold text-plum" to="/officer">{t("officerDesk")}<ArrowRight className="size-5" aria-hidden="true" /></Link> : null}
           </div>
         </section>
 
-        <div className="max-w-xl"><Notice>{error}</Notice></div>
+        <div className="mx-auto max-w-xl"><Notice>{error}</Notice></div>
 
         <section aria-labelledby="how-title" className="grid gap-5">
           <h2 id="how-title" className="type-section text-plum">{t("c_howTitle")}</h2>

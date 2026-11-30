@@ -1,0 +1,23 @@
+{$NAGARSUNO_DOMAIN} {
+	encode zstd gzip
+
+	# API + health endpoints
+	@api path /api/* /health/*
+	reverse_proxy @api api:8000
+
+	# Frontend (static SPA served by nginx in the web container)
+	reverse_proxy web:80
+
+	header {
+		-Server
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "no-referrer"
+		Permissions-Policy "interest-cohort=()"
+	}
+
+	log {
+		output stdout
+		format console
+	}
+}

@@ -1,10 +1,10 @@
-import { useEffect, useState, type ButtonHTMLAttributes, type ReactNode } from "react"
+import { useEffect, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from "react"
 import { Languages, LoaderCircle, type LucideIcon } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { useTranslation } from "react-i18next"
 import { Link, NavLink, useLocation } from "react-router-dom"
 import { codeLabel, textValue } from "./form"
-import { interfaceLanguages } from "../i18n"
+import { currentInterfaceLanguage, interfaceLanguages } from "../i18n"
 import type { PhotoCapture, RoutingPreview } from "../domain"
 import { apiBlob } from "../services/api"
 
@@ -92,13 +92,72 @@ export function Field({ label, children }: { label: string; children: ReactNode 
 
 export function LanguageSelect() {
   const { i18n, t } = useTranslation()
+  const holder = useRef<HTMLDetailsElement | null>(null)
+  const current = currentInterfaceLanguage(i18n.resolvedLanguage ?? i18n.language)
+  const currentLabel = interfaceLanguages.find((language) => language.code === current)?.label ?? interfaceLanguages[0].label
+
+  function choose(code: (typeof interfaceLanguages)[number]["code"]) {
+    void i18n.changeLanguage(code)
+    if (holder.current) holder.current.open = false
+  }
   return (
-    <label className="relative inline-flex min-h-11 items-center gap-1 rounded-full border border-line bg-surface/80 pl-2.5 pr-0.5 text-sm sm:gap-1.5 sm:pl-3 font-semibold text-ink shadow-civic-sm">
-      <Languages className="size-4 text-ember" aria-hidden="true" />
-      <select className="min-h-10 cursor-pointer appearance-none rounded-full bg-transparent pr-2 outline-none sm:pr-3" aria-label={t("interfaceLanguage")} value={i18n.resolvedLanguage ?? "en"} onChange={(event) => void i18n.changeLanguage(event.target.value)}>
-        {interfaceLanguages.map((language) => <option key={language.code} value={language.code}>{language.label}</option>)}
-      </select>
-    </label>
+    <details ref={holder} className="relative">
+      <summary
+        className={cn(
+          "flex min-h-11 cursor-pointer list-none items-center gap-2 rounded-full border border-line bg-surface/80 px-3 text-sm font-semibold text-ink shadow-civic-sm transition marker:content-none [&::-webkit-details-marker]:hidden",
+          "focus-visible:outline-none focus-visible:shadow-civic-md",
+          "active:scale-[0.98]",
+        )}
+        aria-label={t("interfaceLanguage")}
+      >
+        <Languages className="size-4 text-ember" aria-hidden="true" />
+        <span className="max-w-[9.5rem] truncate">{currentLabel}</span>
+        <svg viewBox="0 0 24 24" className="ml-1 size-4 text-muted" aria-hidden="true"><path d="m7 10 5 5 5-5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg>
+      </summary>
+      <div className="absolute right-0 z-50 mt-2 w-72 max-w-[calc(100vw-2rem)] rounded-civic-lg border border-line bg-surface p-2 shadow-civic-lg">
+        <p className="px-3 py-2 text-xs font-semibold uppercase tracking-[0.14em] text-muted">{t("interfaceLanguage")}</p>
+        <div role="radiogroup" aria-label={t("interfaceLanguage")} className="grid gap-2 p-1">
+          {interfaceLanguages.map((language) => {
+            const checked = language.code === current
+            return (
+              <button
+                key={language.code}
+                type="button"
+                role="radio"
+                aria-checked={checked}
+                onClick={() => choose(language.code)}
+                className={cn(
+                  "flex min-h-12 w-full items-center justify-between gap-4 rounded-civic-lg border border-transparent px-3 py-2 text-left transition",
+                  checked ? "bg-peach text-ink" : "hover:bg-secondary text-ink",
+                  "focus-visible:outline-none focus-visible:shadow-civic-md",
+                )}
+              >
+                <span className="grid gap-0.5">
+                  <span className="text-base font-semibold leading-tight">{language.label}</span>
+                  <span className="text-sm text-muted">{checked ? t("working") : t("startHere")}</span>
+                </span>
+                <span
+                  aria-hidden="true"
+                  className={cn(
+                    "relative h-8 w-14 shrink-0 rounded-full border border-line bg-secondary p-1 shadow-civic-sm transition",
+                    checked ? "bg-ember/90" : "bg-secondary",
+                  )}
+                >
+                  <span
+                    className={cn(
+                      "absolute left-1 top-1 grid size-6 place-items-center rounded-full bg-surface text-[0.7rem] font-bold text-ink shadow-civic-sm transition-transform",
+                      checked ? "translate-x-6" : "translate-x-0",
+                    )}
+                  >
+                    {language.code.toUpperCase()}
+                  </span>
+                </span>
+              </button>
+            )
+          })}
+        </div>
+      </div>
+    </details>
   )
 }
 

@@ -149,10 +149,10 @@ export function Home() {
 
   return (
     <div className="grid gap-10 [&>*]:min-w-0">
-      <section className="dawn-gradient grain overflow-hidden rounded-[2rem] border border-line px-4 py-8 sm:px-10 sm:py-12">
+      <section className="dawn-gradient grain overflow-hidden rounded-[2rem] border border-line px-4 py-8 text-center sm:px-10 sm:py-12">
         <p className="type-eyebrow text-ember">{t("c_namaste")}</p>
         <h1 className="type-title mt-2 text-plum">{t("c_homeTitle")}</h1>
-        <div className="mt-6 max-w-3xl">
+        <div className="mx-auto mt-6 max-w-4xl">
           <VoiceComposer
             value={text}
             onChange={setText}
@@ -168,7 +168,7 @@ export function Home() {
             onPhoto={imageAccept ? () => photoInput.current?.click() : undefined}
           />
           <input ref={photoInput} className="sr-only" type="file" accept={imageAccept} capture="environment" tabIndex={-1} aria-hidden="true" onChange={(event) => void attach(event.target.files?.[0] ?? null)} />
-          <div className="mt-3 flex flex-wrap gap-2">
+          <div className="mt-4 flex flex-wrap justify-center gap-2">
             {[t("c_example1"), t("c_example2"), t("c_example3")].map((example) => (
               <PromptSuggestion key={example} size="sm" className="h-auto min-h-9 whitespace-normal border-line bg-surface/80 px-3.5 py-1.5 text-left text-sm font-normal text-ink hover:bg-peach" onClick={() => setText(example)}>{example}</PromptSuggestion>
             ))}

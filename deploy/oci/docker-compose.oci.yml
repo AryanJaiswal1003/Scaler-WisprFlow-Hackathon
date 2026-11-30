@@ -1,0 +1,157 @@
+services:
+  caddy:
+    image: caddy:2.8-alpine
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      NAGARSUNO_DOMAIN: ${NAGARSUNO_DOMAIN:?set NAGARSUNO_DOMAIN}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      web:
+        condition: service_started
+      api:
+        condition: service_started
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+
+  database:
+    image: postgis/postgis:16-3.7
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-nagarsuno}
+      POSTGRES_USER: ${POSTGRES_USER:-nagarsuno}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
+    volumes:
+      - database_data:/var/lib/postgresql/data
+
+  objectstore:
+    image: quay.io/minio/minio:RELEASE.2025-04-22T22-12-26Z
+    restart: unless-stopped
+    command: ["server", "/data", "--address", ":9000", "--console-address", ":9001"]
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-nagarsuno-local}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?set MINIO_ROOT_PASSWORD}
+    volumes:
+      - object_store_data:/data
+
+  storage-init:
+    build:
+      context: ../..
+      dockerfile: backend/Dockerfile
+    command: ["python", "-m", "app.init_storage"]
+    environment:
+      NAGARSUNO_S3_ENDPOINT: http://objectstore:9000
+      NAGARSUNO_S3_BUCKET: ${NAGARSUNO_S3_BUCKET:-nagarsuno-private}
+      NAGARSUNO_S3_ACCESS_KEY: ${MINIO_ROOT_USER:-nagarsuno-local}
+      NAGARSUNO_S3_SECRET_KEY: ${MINIO_ROOT_PASSWORD:?set MINIO_ROOT_PASSWORD}
+    depends_on:
+      objectstore:
+        condition: service_started
+
+  api:
+    build:
+      context: ../..
+      dockerfile: backend/Dockerfile
+    restart: unless-stopped
+    environment:
+      APP_ENV: production
+      JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET}
+      DATABASE_URL: postgresql+psycopg://$${POSTGRES_USER:-nagarsuno}:$${POSTGRES_PASSWORD}@database:5432/$${POSTGRES_DB:-nagarsuno}
+      CELERY_BROKER_URL: redis://redis:6379/0
+
+      # Optional external providers (configure only if you have keys)
+      DEEPGRAM_API_KEY: ${DEEPGRAM_API_KEY:-}
+      DEEPGRAM_MODEL: ${DEEPGRAM_MODEL:-nova-3}
+      WISPR_FLOW_API_KEY: ${WISPR_FLOW_API_KEY:-}
+      WISPR_FLOW_BASE_URL: ${WISPR_FLOW_BASE_URL:-https://platform-api.wisprflow.ai/api/v1/dash}
+      VOICE_TRANSCRIPTION_PROVIDER: ${VOICE_TRANSCRIPTION_PROVIDER:-}
+      SARVAM_API_KEY: ${SARVAM_API_KEY:-}
+      SARVAM_TTS_MODEL: ${SARVAM_TTS_MODEL:-bulbul:v3}
+      SARVAM_TTS_SPEAKER: ${SARVAM_TTS_SPEAKER:-}
+
+      FOUNDRY_CHAT_ENDPOINT: ${FOUNDRY_CHAT_ENDPOINT:-}
+      FOUNDRY_CHAT_API_KEY: ${FOUNDRY_CHAT_API_KEY:-}
+      FOUNDRY_CHAT_MODEL: ${FOUNDRY_CHAT_MODEL:-}
+      FOUNDRY_VISION_MODEL: ${FOUNDRY_VISION_MODEL:-}
+
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GEMINI_VISION_MODEL: ${GEMINI_VISION_MODEL:-}
+
+      # Evidence storage (MinIO on the same VM by default)
+      NAGARSUNO_EVIDENCE_STORAGE: s3
+      NAGARSUNO_S3_ENDPOINT: http://objectstore:9000
+      NAGARSUNO_S3_REGION: ${NAGARSUNO_S3_REGION:-}
+      NAGARSUNO_S3_BUCKET: ${NAGARSUNO_S3_BUCKET:-nagarsuno-private}
+      NAGARSUNO_S3_ACCESS_KEY: ${MINIO_ROOT_USER:-nagarsuno-local}
+      NAGARSUNO_S3_SECRET_KEY: ${MINIO_ROOT_PASSWORD:?set MINIO_ROOT_PASSWORD}
+
+      # Optional external submission destination
+      NAGARSUNO_ESCALATION_SUBMISSION_URL: ${NAGARSUNO_ESCALATION_SUBMISSION_URL:-}
+      NAGARSUNO_ESCALATION_SUBMISSION_TOKEN: ${NAGARSUNO_ESCALATION_SUBMISSION_TOKEN:-}
+    depends_on:
+      database:
+        condition: service_started
+      redis:
+        condition: service_started
+      storage-init:
+        condition: service_completed_successfully
+
+  worker:
+    build:
+      context: ../..
+      dockerfile: backend/Dockerfile
+    restart: unless-stopped
+    command: ["python", "-m", "celery", "-A", "app.worker:celery_app", "worker", "--beat", "--loglevel=INFO", "--concurrency=1"]
+    environment:
+      APP_ENV: production
+      JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET}
+      DATABASE_URL: postgresql+psycopg://$${POSTGRES_USER:-nagarsuno}:$${POSTGRES_PASSWORD}@database:5432/$${POSTGRES_DB:-nagarsuno}
+      CELERY_BROKER_URL: redis://redis:6379/0
+      DEEPGRAM_API_KEY: ${DEEPGRAM_API_KEY:-}
+      DEEPGRAM_MODEL: ${DEEPGRAM_MODEL:-nova-3}
+      WISPR_FLOW_API_KEY: ${WISPR_FLOW_API_KEY:-}
+      WISPR_FLOW_BASE_URL: ${WISPR_FLOW_BASE_URL:-https://platform-api.wisprflow.ai/api/v1/dash}
+      VOICE_TRANSCRIPTION_PROVIDER: ${VOICE_TRANSCRIPTION_PROVIDER:-}
+      SARVAM_API_KEY: ${SARVAM_API_KEY:-}
+      SARVAM_TTS_MODEL: ${SARVAM_TTS_MODEL:-bulbul:v3}
+      SARVAM_TTS_SPEAKER: ${SARVAM_TTS_SPEAKER:-}
+      FOUNDRY_CHAT_ENDPOINT: ${FOUNDRY_CHAT_ENDPOINT:-}
+      FOUNDRY_CHAT_API_KEY: ${FOUNDRY_CHAT_API_KEY:-}
+      FOUNDRY_CHAT_MODEL: ${FOUNDRY_CHAT_MODEL:-}
+      FOUNDRY_VISION_MODEL: ${FOUNDRY_VISION_MODEL:-}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GEMINI_VISION_MODEL: ${GEMINI_VISION_MODEL:-}
+      NAGARSUNO_EVIDENCE_STORAGE: s3
+      NAGARSUNO_S3_ENDPOINT: http://objectstore:9000
+      NAGARSUNO_S3_REGION: ${NAGARSUNO_S3_REGION:-}
+      NAGARSUNO_S3_BUCKET: ${NAGARSUNO_S3_BUCKET:-nagarsuno-private}
+      NAGARSUNO_S3_ACCESS_KEY: ${MINIO_ROOT_USER:-nagarsuno-local}
+      NAGARSUNO_S3_SECRET_KEY: ${MINIO_ROOT_PASSWORD:?set MINIO_ROOT_PASSWORD}
+      NAGARSUNO_ESCALATION_SUBMISSION_URL: ${NAGARSUNO_ESCALATION_SUBMISSION_URL:-}
+      NAGARSUNO_ESCALATION_SUBMISSION_TOKEN: ${NAGARSUNO_ESCALATION_SUBMISSION_TOKEN:-}
+    depends_on:
+      api:
+        condition: service_started
+      redis:
+        condition: service_started
+
+  web:
+    build: ../../apps/web
+    restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_started
+
+volumes:
+  database_data:
+  object_store_data:
+  caddy_data:
+  caddy_config:
+

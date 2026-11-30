@@ -10,6 +10,13 @@ export default defineConfig({
   plugins: [react(), tailwindcss()],
   resolve: { alias: { "@": path.resolve(here, "src") } },
   server: {
+    allowedHosts: (() => {
+      const raw = process.env.VITE_ALLOWED_HOSTS?.trim()
+      if (!raw) return undefined
+      if (raw.toLowerCase() === "all") return true
+      const hosts = raw.split(",").map((value) => value.trim()).filter(Boolean)
+      return hosts.length ? hosts : undefined
+    })(),
     proxy: {
       "/api/copilotkit": "http://127.0.0.1:8200",
       "/api": "http://127.0.0.1:8000",
