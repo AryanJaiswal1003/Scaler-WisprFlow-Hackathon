@@ -19,22 +19,32 @@ export function DependencyView({ tasks, reasons = [] }: { tasks: RoutingTask[]; 
   }))
   const edges = tasks.flatMap((task) => task.depends_on ? [{ id: `${task.depends_on}-${task.key}`, source: task.depends_on, target: task.key }] : [])
   return (
-    <Surface className="grid min-w-0 gap-5 p-5 sm:p-6">
+    <Surface className="grid min-w-0 gap-6 p-5 sm:p-7">
       <header className="grid gap-2">
         <p className="text-sm font-semibold uppercase tracking-[0.18em] text-muted">{t("routingTitle")}</p>
         <h2 className="serif text-3xl text-navy">{t("dependencies")}</h2>
         <p className="max-w-2xl text-muted">{t("listNote")}</p>
       </header>
-      <ol className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+      <ol className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
         {tasks.map((task) => (
-          <li key={task.key} className="grid gap-3 rounded-[26px] bg-[#f6f7f9] px-4 py-4">
-            <div className="flex min-w-0 items-start justify-between gap-3">
-              <p className="min-w-0 flex-1 break-words font-serif text-xl">{task.action}</p>
-              {task.status ? <StatusLine code={task.status} /> : null}
+          <li key={task.key} className="grid gap-4 rounded-[28px] border border-line/70 bg-surface px-5 py-5 shadow-civic-sm">
+            <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-start">
+              <p className="min-w-0 break-words font-serif text-xl leading-snug text-ink">{task.action}</p>
+              {task.status ? <div className="sm:justify-self-end"><StatusLine code={task.status} /></div> : null}
             </div>
             {task.agency ? <p className="text-sm text-muted">{task.agency}</p> : null}
-            {task.depends_on ? <p className="rounded-2xl bg-white px-3 py-2 text-sm text-muted">{t("afterTask")} {prerequisite.get(task.depends_on) ?? task.depends_on}</p> : null}
-            {reasonFor.get(task.key) ? <p className="mt-2">{t("providerReason")}: {reasonFor.get(task.key)}</p> : null}
+            {task.depends_on ? (
+              <p className="rounded-2xl bg-secondary px-4 py-3 text-[0.95rem] text-ink">
+                <span className="font-semibold text-muted">{t("afterTask")}</span>{" "}
+                {prerequisite.get(task.depends_on) ?? task.depends_on}
+              </p>
+            ) : null}
+            {reasonFor.get(task.key) ? (
+              <p className="rounded-2xl bg-[#f6f7f9] px-4 py-3 text-[0.95rem] leading-relaxed text-ink">
+                <span className="font-semibold text-muted">{t("providerReason")}:</span>{" "}
+                {reasonFor.get(task.key)}
+              </p>
+            ) : null}
           </li>
         ))}
       </ol>

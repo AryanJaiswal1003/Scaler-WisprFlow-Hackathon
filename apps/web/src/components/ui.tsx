@@ -12,7 +12,7 @@ export function StatusLine({ code, officer = false }: { code?: string | null; of
   const { t } = useTranslation()
   const specific = officer && code ? t(`officer_status_${code}`, { defaultValue: "" }) : ""
   const label = specific || textValue(t, code)
-  return <span className="inline-flex min-h-8 shrink-0 items-center gap-2 rounded-full bg-soft-accent px-3 text-sm text-ink"><span className="h-2.5 w-2.5 shrink-0 rounded-full bg-teal" aria-hidden="true" />{label}</span>
+  return <span className="inline-flex min-h-8 items-center gap-2 rounded-full bg-soft-accent px-3 text-sm text-ink"><span className="h-2.5 w-2.5 shrink-0 rounded-full bg-teal" aria-hidden="true" />{label}</span>
 }
 
 export function DecisionLine({ decision }: { decision?: { assessment_version: number; decision: string; comment: string } | null }) {
