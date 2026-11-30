@@ -169,6 +169,8 @@ jobs:
       DATABASE_URL: sqlite:///./nagarsuno-ci.db
       CHECKPOINT_SQLITE_PATH: ./langgraph-ci.db
       NAGARSUNO_INLINE_OUTBOX: "1"
+      # Vite dev server port used below; Playwright defaults to :3000 unless overridden.
+      NAGARSUNO_WEB_URL: http://127.0.0.1:5173
 
     steps:
       - uses: actions/checkout@v6
