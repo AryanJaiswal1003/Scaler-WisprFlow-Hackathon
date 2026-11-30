@@ -313,9 +313,7 @@ class MapPointInput(Input):
     location_uncertainty_m: float | None = Field(default=None, ge=0, le=100000, allow_inf_nan=False)
 
 class DemoLogin(Input):
-    persona: Literal["citizen", "officer", "admin"]
-
-DEMO_ACCOUNTS = {"citizen": "demo-citizen@nagarsuno.local", "officer": "demo-officer@nagarsuno.local", "admin": "demo-admin@nagarsuno.local"}
+    persona: Literal["citizen", "officer"]
 STREAM_DURATION_SECONDS = 60
 STREAM_POLL_SECONDS = 2
 
@@ -639,20 +637,18 @@ def system_capabilities():
     routing = published_rules()
     return {"schema_version": 1, "intake": {"languages": list(SUPPORTED_INTAKE_LANGUAGES), "categories": sorted(CATEGORIES), "location_sources": ["user_selected", "gps", "geocoder", "manual"], "preference_languages": list(get_args(PreferencesInput.model_fields["language"].annotation)), "communication": list(get_args(PreferencesInput.model_fields["communication"].annotation))}, "evidence": {"media_types": list(EVIDENCE_MEDIA_TYPES), "max_bytes": MAX_UPLOAD_BYTES}, "voice": voice_capabilities(), "vision": {"keyless_available": True, "gemini_configured": gemini_configured(), "live_verified": False}, "semantic_matching": semantic_capabilities(), "routing": {"mode": routing["mode"], "ruleset_id": routing["ruleset_id"], "rules_version": routing["rules_version"], "jurisdiction": routing["jurisdiction"], "jurisdiction_verified": routing["jurisdiction_verified"], "rules_published": True, "source_count": len(routing["sources"]), "limitations": routing["limitations"]}, "events": {"transport": "notification_poll", "sse": True, "sse_scope": "notifications_and_case_activity", "notification_types": sorted(MESSAGES)}, "jobs": {"active": ["QUEUED", "RUNNING"], "terminal": ["SUCCEEDED", "CANCELLED", "UNKNOWN"]}, "maps": map_capabilities(), "rti": rti_capabilities(), "submission": submission, "external_submission": submission["available"], "auth": {"demo_login": demo_login_enabled(), "access_token_seconds": 900, "refresh_transport": "response_body"}}
 
-def ensure_demo_user(persona: str, db: Session) -> User:
-    email = DEMO_ACCOUNTS[persona]
-    user = db.scalar(select(User).where(User.email == email))
-    if user and user.role != persona: raise HTTPException(409, "Existing demo account has a different role")
-    if not user:
-        user = User(email=email, role=persona, password_hash=hasher.hash(secrets.token_urlsafe(32)))
-        db.add(user); db.flush()
-    return user
-
 @app.post("/api/v1/auth/demo")
 def demo_login(body: DemoLogin, db: Session = Depends(session)):
     if not demo_login_enabled(): raise HTTPException(404, "Not found")
-    for persona in DEMO_ACCOUNTS: ensure_demo_user(persona, db)
-    user = ensure_demo_user(body.persona, db)
+    # Always mint a fresh isolated demo identity so multiple evaluators cannot
+    # see each other's test records through a shared demo account.
+    user = User(
+        email=f"demo-{body.persona}-{secrets.token_hex(10)}@nagarsuno.local",
+        role=body.persona,
+        password_hash=hasher.hash(secrets.token_urlsafe(32)),
+    )
+    db.add(user)
+    db.flush()
     refresh_token = secrets.token_urlsafe(48)
     auth_session = AuthSession(user_id=user.id, refresh_hash=digest(refresh_token), expires_at=int(time.time()) + 7 * 86400, revoked=False)
     db.add(auth_session); db.commit()

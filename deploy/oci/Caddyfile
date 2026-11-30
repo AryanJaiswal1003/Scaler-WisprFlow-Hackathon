@@ -2,11 +2,14 @@
 	encode zstd gzip
 
 	# API + health endpoints
-	@api path /api/* /health/*
-	reverse_proxy @api api:8000
-
-	# Frontend (static SPA served by nginx in the web container)
-	reverse_proxy web:80
+	@api path /api/* /health/* /openapi.json /docs* /redoc*
+	handle @api {
+		reverse_proxy api:8000
+	}
+	handle {
+		# Frontend (static SPA served by nginx in the web container)
+		reverse_proxy web:80
+	}
 
 	header {
 		-Server
