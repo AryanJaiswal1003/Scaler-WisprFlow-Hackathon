@@ -96,6 +96,10 @@ jobs:
 
     env:
       APP_ENV: development
+      # GitHub-hosted Ubuntu runners increasingly restrict unprivileged user namespaces,
+      # which breaks Chromium's sandbox in headless mode. This flag is CI-only.
+      NAGARSUNO_CHROMIUM_NO_SANDBOX: "1"
+      NAGARSUNO_CHROMIUM_DISABLE_DEV_SHM: "1"
 
     steps:
       - uses: actions/checkout@v6
