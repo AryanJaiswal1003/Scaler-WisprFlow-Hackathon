@@ -324,16 +324,37 @@ export function ResponsibilityList({ routing }: { routing?: RoutingPreview | nul
       {routing.review_required ? <p>{t("reviewRequired")}</p> : null}
       {routing.source ? <p>{routing.source}</p> : null}
       {routing.jurisdiction_verified === false ? <p>{t("jurisdictionUnverified")}</p> : null}
-      <ul className="grid gap-3">
+      <ul className="grid w-full items-start gap-3 [grid-template-columns:repeat(auto-fit,minmax(min(100%,22rem),1fr))] [&>*]:min-w-0">
         {(routing.candidates ?? []).map((candidate) => {
           const sources = (candidate.source_ids ?? []).map((sourceId) => sourceMap.get(sourceId)?.title ?? sourceId)
           return (
-            <li key={candidate.rule_id} className="rounded-2xl bg-[#f6f7f9] px-4 py-3">
-              <p><strong>{candidate.agency}</strong></p>
-              <p>{candidate.reason}</p>
-              {candidate.official_channels?.length ? <p className="text-muted">{t("officialChannels")}: {candidate.official_channels.join(", ")}</p> : null}
-              {sources.length ? <p className="text-muted">{t("routingSourceIds")}: {sources.join(", ")}</p> : null}
-              {candidate.uncertainty ? <p className="text-muted">{t("routingUncertainty")}: {candidate.uncertainty}</p> : null}
+            <li key={candidate.rule_id} className="grid min-w-0 content-start gap-2 rounded-2xl bg-[#f6f7f9] px-4 py-3">
+              <div className="flex flex-wrap items-start justify-between gap-2">
+                <p className="min-w-0 break-words font-semibold text-ink">{candidate.agency}</p>
+              </div>
+              <p className="min-w-0 break-words text-ink">{candidate.reason}</p>
+              {(candidate.official_channels?.length || sources.length || candidate.uncertainty) ? (
+                <dl className="grid gap-1 text-sm">
+                  {candidate.official_channels?.length ? (
+                    <div className="grid gap-0.5 sm:grid-cols-[minmax(0,12rem)_1fr]">
+                      <dt className="text-muted">{t("officialChannels")}</dt>
+                      <dd className="min-w-0 break-words text-ink">{candidate.official_channels.join(", ")}</dd>
+                    </div>
+                  ) : null}
+                  {sources.length ? (
+                    <div className="grid gap-0.5 sm:grid-cols-[minmax(0,12rem)_1fr]">
+                      <dt className="text-muted">{t("routingSourceIds")}</dt>
+                      <dd className="min-w-0 break-words text-ink">{sources.join(", ")}</dd>
+                    </div>
+                  ) : null}
+                  {candidate.uncertainty ? (
+                    <div className="grid gap-0.5 sm:grid-cols-[minmax(0,12rem)_1fr]">
+                      <dt className="text-muted">{t("routingUncertainty")}</dt>
+                      <dd className="min-w-0 break-words text-ink">{candidate.uncertainty}</dd>
+                    </div>
+                  ) : null}
+                </dl>
+              ) : null}
             </li>
           )
         })}

@@ -25,12 +25,13 @@ export function DependencyView({ tasks, reasons = [] }: { tasks: RoutingTask[]; 
         <h2 data-testid="dependency-view-heading" className="serif text-3xl text-navy">{t("dependencies")}</h2>
         <p className="max-w-2xl text-muted">{t("listNote")}</p>
       </header>
-      <ol className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+      <ol className="grid w-full items-start gap-4 [grid-template-columns:repeat(auto-fit,minmax(min(100%,20rem),1fr))] [&>*]:min-w-0">
         {tasks.map((task) => (
           <li key={task.key} className="grid gap-4 rounded-[28px] border border-line/70 bg-surface px-5 py-5 shadow-civic-sm">
-            <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-start">
+            <div className="grid min-w-0 gap-2">
               <p className="min-w-0 break-words font-serif text-xl leading-snug text-ink">{task.action}</p>
-              {task.status ? <div className="sm:justify-self-end"><StatusLine code={task.status} /></div> : null}
+              {/* Keep status from squeezing the title: it gets its own row and wraps naturally. */}
+              {task.status ? <div className="min-w-0"><StatusLine code={task.status} /></div> : null}
             </div>
             {task.agency ? <p className="text-sm text-muted">{task.agency}</p> : null}
             {task.depends_on ? (

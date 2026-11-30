@@ -21,6 +21,7 @@ const viewports = [
 ]
 
 const languages = ["en", "hi", "kn"] as const
+const zoomLevels = [0.9, 1, 1.1] as const
 
 async function demoCitizen(request: import("@playwright/test").APIRequestContext, apiBase: string) {
   const response = await request.post(`${apiBase}/api/v1/auth/demo`, { data: { persona: "citizen" } })
@@ -99,34 +100,40 @@ for (const lang of languages) {
       expect(headingBox).not.toBeNull()
       expect((headingBox as { y: number }).y).toBeGreaterThanOrEqual(((headerBox as { y: number; height: number }).y + (headerBox as { height: number }).height) - 1)
 
-      const cards = section.locator("ol > li")
-      const cardCount = await cards.count()
-      expect(cardCount).toBeGreaterThan(0)
-      for (let i = 0; i < cardCount; i += 1) {
-        const card = cards.nth(i)
-        const title = card.locator("p.font-serif").first()
-        await expect(title).toBeVisible()
-        const measurements = await card.evaluate((node) => {
-          const cardBox = (node as HTMLElement).getBoundingClientRect()
-          const titleEl = (node as HTMLElement).querySelector("p.font-serif") as HTMLElement | null
-          const badgeEl = (node as HTMLElement).querySelector("span.rounded-full") as HTMLElement | null
-          if (!titleEl) return null
-          const titleBox = titleEl.getBoundingClientRect()
-          const titleStyle = getComputedStyle(titleEl)
-          return {
-            cardWidth: cardBox.width,
-            titleWidth: titleBox.width,
-            badgeWidth: badgeEl ? badgeEl.getBoundingClientRect().width : 0,
-            wordBreak: titleStyle.wordBreak,
-          }
-        })
-        expect(measurements).not.toBeNull()
-        const m = measurements as { cardWidth: number; titleWidth: number; badgeWidth: number; wordBreak: string }
-        expect(m.wordBreak).not.toBe("break-all")
-        expect(m.titleWidth / Math.max(1, m.cardWidth)).toBeGreaterThan(0.45)
-      }
+      for (const zoom of zoomLevels) {
+        await page.evaluate((value) => { (document.documentElement as HTMLElement).style.zoom = String(value) }, zoom)
 
-      await expect(section).toHaveScreenshot(`dependency-cards-${lang}-${viewport.width}x${viewport.height}.png`, { animations: "disabled" })
+        const cards = section.locator("ol > li")
+        const cardCount = await cards.count()
+        expect(cardCount).toBeGreaterThan(0)
+        for (let i = 0; i < cardCount; i += 1) {
+          const card = cards.nth(i)
+          const title = card.locator("p.font-serif").first()
+          await expect(title).toBeVisible()
+          const measurements = await card.evaluate((node) => {
+            const cardBox = (node as HTMLElement).getBoundingClientRect()
+            const titleEl = (node as HTMLElement).querySelector("p.font-serif") as HTMLElement | null
+            const titleStyle = titleEl ? getComputedStyle(titleEl) : null
+            if (!titleEl || !titleStyle) return null
+            const titleBox = titleEl.getBoundingClientRect()
+            return {
+              cardWidth: cardBox.width,
+              titleWidth: titleBox.width,
+              wordBreak: titleStyle.wordBreak,
+            }
+          })
+          expect(measurements).not.toBeNull()
+          const m = measurements as { cardWidth: number; titleWidth: number; wordBreak: string }
+          expect(m.wordBreak).not.toBe("break-all")
+          // The title must keep a usable width; status badges must not squeeze it.
+          expect(m.titleWidth / Math.max(1, m.cardWidth)).toBeGreaterThan(0.55)
+        }
+
+        // Only snapshot at the default zoom to keep the suite fast and stable.
+        if (zoom === 1) {
+          await expect(section).toHaveScreenshot(`dependency-cards-${lang}-${viewport.width}x${viewport.height}.png`, { animations: "disabled" })
+        }
+      }
     })
   }
 }
