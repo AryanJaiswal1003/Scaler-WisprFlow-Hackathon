@@ -7,7 +7,12 @@ import { listens, scriptedVoice, serverVoices, spoken, voiceDiagnostics } from "
 // instead feeds real audio through Chromium's fake microphone to exercise the
 // recording path (MediaRecorder + pause detection) used with server speech.
 
-test.afterEach(async ({ page }, testInfo) => voiceDiagnostics(page, testInfo))
+test.afterEach(async ({ page }, testInfo) => {
+  // Route handlers can still be mid-flight when the test ends, which causes
+  // Playwright to error while shutting down the context. Always clear routes.
+  await page.unrouteAll({ behavior: "ignoreErrors" }).catch(() => undefined)
+  await voiceDiagnostics(page, testInfo)
+})
 
 test("a citizen reports and sends a complaint by voice alone", async ({ page }, testInfo) => {
   test.setTimeout(120_000)
